@@ -30,12 +30,12 @@ namespace ProjectGame.HotFix.Gameplay.Map.View
             _renderers = root.GetComponentsInChildren<Renderer>(true);
             _rendererDefaults = new bool[_renderers.Length];
             for (int i = 0; i < _renderers.Length; i++)
-                _rendererDefaults[i] = _renderers[i] != null && _renderers[i].enabled;
+                _rendererDefaults[i] = _renderers[i].enabled;
 
             _lights = root.GetComponentsInChildren<Light>(true);
             _lightDefaults = new bool[_lights.Length];
             for (int i = 0; i < _lights.Length; i++)
-                _lightDefaults[i] = _lights[i] != null && _lights[i].enabled;
+                _lightDefaults[i] = _lights[i].enabled;
         }
 
         public void SetVisible(bool visible)

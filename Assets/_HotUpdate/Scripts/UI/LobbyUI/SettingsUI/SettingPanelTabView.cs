@@ -75,11 +75,6 @@ namespace ProjectGame.HotFix.UI.Lobby
         /// </summary>
         public void ShowTab(int tabIndex)
         {
-            if (tabIndex < 0 || tabIndex >= _tabs.Length)
-            {
-                throw new ArgumentOutOfRangeException(nameof(tabIndex), tabIndex, null);
-            }
-
             _currentTabIndex = tabIndex;
             for (int index = 0; index < _tabs.Length; index++)
             {

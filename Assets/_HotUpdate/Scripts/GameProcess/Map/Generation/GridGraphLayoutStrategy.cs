@@ -42,8 +42,6 @@ namespace ProjectGame.HotFix.Gameplay.Map.Generation
 
         public MapLayout Generate(MapGenerationRequest request)
         {
-            request.Validate();
-
             for (int attempt = 0; attempt < request.Settings.MaxGenerationAttempts; attempt++)
             {
                 // 每次失败尝试使用一个可复现的新种子，而不是UnityEngine.Random 

@@ -33,31 +33,20 @@ namespace ProjectGame.HotFix.Network.Runtime
 
         public NetworkScopeManager(NetworkPrefabCatalog catalog,NetworkPrefabRegistry registry,NetworkManager networkManager)
         {
-            _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
-            _registry = registry ?? throw new ArgumentNullException(nameof(registry));
-            _networkManager = networkManager ?? throw new ArgumentNullException(nameof(networkManager));
+            _catalog = catalog;
+            _registry = registry;
+            _networkManager = networkManager;
         }
 
         public void RegisterSpawnedInstance(NetworkPrefabId id,NetworkObject instance)
         {
-            if (id == NetworkPrefabId.Invalid)
-                throw new ArgumentException(
-                    "不能登记 Invalid NetworkPrefabId",
-                    nameof(id));
-
-            if (instance == null)
-                throw new ArgumentNullException(nameof(instance));
-
             if (_instances.TryGetValue(id, out NetworkObject existing))
             {
                 if (existing == instance)
                     return;
 
                 if (existing != null && existing.IsSpawned)
-                {
-                    throw new InvalidOperationException(
-                        $"NetworkPrefab {id} 已存在存活实例，禁止重复登记");
-                }
+                    throw new InvalidOperationException($"NetworkPrefab {id} 已存在存活实例，禁止重复登记");
             }
 
             NetworkPrefabEntry entry = GetEntry(id);
@@ -102,13 +91,7 @@ namespace ProjectGame.HotFix.Network.Runtime
 
         public async UniTask<NetworkScopePrepareContext> PrepareScopeAsync(NetworkSceneMask targetMask,CancellationToken cancellationToken)
         {
-            if (targetMask == NetworkSceneMask.None)
-                throw new ArgumentException("TargetMask 不能为 None", nameof(targetMask));
-
-            if (_isPreparing)
-                throw new InvalidOperationException("已有 NetworkScope 正在 Prepare");
-
-            var context = new NetworkScopePrepareContext(this,_activeSceneMask,targetMask);
+            var context = new NetworkScopePrepareContext(_activeSceneMask, targetMask);
 
             _isPreparing = true;
             try
@@ -144,9 +127,6 @@ namespace ProjectGame.HotFix.Network.Runtime
         /// </summary>
         public void SpawnPreparedScope(NetworkScopePrepareContext context)
         {
-            ValidateContext(context);
-            EnsureServer("Spawn NetworkScope");
-
             try
             {
                 foreach (NetworkPrefabEntry entry in GetRequiredEntries(context.TargetMask))
@@ -154,15 +134,7 @@ namespace ProjectGame.HotFix.Network.Runtime
                     if (HasLiveInstance(entry.Id))
                         continue;
 
-                    if (!_registry.IsPrepared(entry.Id))
-                    {
-                        throw new InvalidOperationException(
-                            $"NetworkPrefab 尚未 Prepare，禁止 Spawn：{entry.Id}");
-                    }
-
                     GameObject prefab = _registry.GetPrefab(entry.Id);
-                    ValidateManagedRootPrefab(entry, prefab);
-
                     GameObject instanceObject = UnityEngine.Object.Instantiate(prefab);
                     NetworkObject networkObject = instanceObject.GetComponent<NetworkObject>();
 
@@ -194,8 +166,6 @@ namespace ProjectGame.HotFix.Network.Runtime
         /// </summary>
         public bool AreRequiredRootsReady(NetworkScopePrepareContext context)
         {
-            ValidateContext(context);
-
             foreach (NetworkPrefabEntry entry in GetRequiredEntries(context.TargetMask))
             {
                 if (_registrationFailures.TryGetValue(entry.Id, out Exception failure))
@@ -209,20 +179,7 @@ namespace ProjectGame.HotFix.Network.Runtime
 
         public void CommitPreparedScope(NetworkScopePrepareContext context)
         {
-            ValidateContext(context);
             if (context.IsCommitted) return;
-            if (!context.IsRuntimeReady)
-                throw new InvalidOperationException("Bind/Initialize 尚未完成，禁止 Commit");
-
-            if (_activeSceneMask != context.PreviousMask)
-            {
-                throw new InvalidOperationException(
-                    "NetworkScope 状态已经发生变化，无法提交过期 Prepare。" +
-                    $" Expected={context.PreviousMask}, Current={_activeSceneMask}");
-            }
-
-            if (!AreRequiredRootsReady(context))
-                throw new InvalidOperationException("目标 NetworkScope 的 Root 尚未全部 Ready");
             //正式承认目标Scope，更新当前状态
             _activeSceneMask = context.TargetMask;
             context.MarkCommitted();
@@ -233,11 +190,6 @@ namespace ProjectGame.HotFix.Network.Runtime
         /// </summary>
         public void DespawnPreparedScopeRoots(NetworkScopePrepareContext context)
         {
-            ValidateContext(context);
-            if (context.IsCommitted)
-                throw new InvalidOperationException("已经 Commit 的 Scope 不能回滚");
-            EnsureServer("Rollback NetworkScope Root");
-
             IReadOnlyList<NetworkPrefabId> spawned = context.NewlySpawnedIds;
             for (int i = spawned.Count - 1; i >= 0; i--)
             {
@@ -258,8 +210,6 @@ namespace ProjectGame.HotFix.Network.Runtime
 
         public bool ArePreparedScopeRootsDespawned(NetworkScopePrepareContext context)
         {
-            ValidateContext(context);
-
             foreach (NetworkPrefabEntry entry in _catalog.Entries)
             {
                 if (entry == null)
@@ -280,39 +230,12 @@ namespace ProjectGame.HotFix.Network.Runtime
         /// </summary>
         public void ReleaseRolledBackScopePrefabs(NetworkScopePrepareContext context)
         {
-            ValidateContext(context);
-            if (context.IsCommitted)
-                throw new InvalidOperationException("已经 Commit 的 Scope 不能回滚");
-
-            if (!ArePreparedScopeRootsDespawned(context))
-                throw new InvalidOperationException("新 NetworkRoot 尚未全部 Despawn");
-
             ReleaseNewlyPreparedPrefabs(context);
             context.MarkRolledBack();
         }
 
-        /// <summary>
-        /// 仅适用于本地已经没有新 Root 的同步回滚便利入口。
-        /// 跨客户端流程应使用 Despawn → 等待 → Release 三段式屏障。
-        /// </summary>
-        public void RollbackPreparedScope(NetworkScopePrepareContext context)
-        {
-            ValidateContext(context);
-
-            if (context.IsCommitted)
-                throw new InvalidOperationException("已经 Commit 的 Scope 不能直接 Rollback");
-
-            if (_networkManager.IsServer)
-                DespawnPreparedScopeRoots(context);
-
-            ReleaseRolledBackScopePrefabs(context);
-        }
-
         public void DespawnObsoleteScopeRoots(NetworkScopePrepareContext context)
         {
-            ValidateCommittedContext(context);
-            EnsureServer("Despawn obsolete NetworkScope Root");
-
             foreach (NetworkPrefabEntry entry in _catalog.Entries
                          .Where(entry => entry != null)
                          .OrderByDescending(entry => entry.SpawnOrder))
@@ -336,8 +259,6 @@ namespace ProjectGame.HotFix.Network.Runtime
 
         public bool AreObsoleteRootsDespawned(NetworkScopePrepareContext context)
         {
-            ValidateCommittedContext(context);
-
             foreach (NetworkPrefabEntry entry in _catalog.Entries)
             {
                 if (entry == null || entry.Lifetime == NetworkPrefabLifetime.Persistent)
@@ -355,11 +276,6 @@ namespace ProjectGame.HotFix.Network.Runtime
 
         public void ReleaseObsoleteScopePrefabs(NetworkScopePrepareContext context)
         {
-            ValidateCommittedContext(context);
-
-            if (!AreObsoleteRootsDespawned(context))
-                throw new InvalidOperationException("旧 NetworkRoot 尚未全部 Despawn");
-
             foreach (NetworkPrefabEntry entry in _catalog.Entries
                          .Where(entry => entry != null)
                          .OrderByDescending(entry => entry.SpawnOrder))
@@ -379,14 +295,8 @@ namespace ProjectGame.HotFix.Network.Runtime
         public async UniTask RunPreCommitStagesAsync(NetworkScopePrepareContext context,
             int revision, CancellationToken cancellationToken)
         {
-            ValidateContext(context);
             if (context.IsRuntimeReady) return;
-            if (context.StagesStarted)
-                throw new InvalidOperationException("本轮 Bind/Initialize 已启动，失败后必须回滚");
-            if (!AreRequiredRootsReady(context))
-                throw new InvalidOperationException("NetworkRoot 尚未 Ready");
 
-            context.StagesStarted = true;
             context.Revision = revision;
             foreach (NetworkPrefabEntry entry in GetRequiredEntries(context.TargetMask))
             {
@@ -401,7 +311,6 @@ namespace ProjectGame.HotFix.Network.Runtime
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     lifecycle.RequireAlive();
-                    NetworkScopeLifecycle.RequireComponent(binder);
                     await binder.BindAsync(stageContext, cancellationToken);
                 }
             }
@@ -411,12 +320,10 @@ namespace ProjectGame.HotFix.Network.Runtime
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     lifecycle.RequireAlive();
-                    NetworkScopeLifecycle.RequireComponent(initializer);
                     await initializer.InitializeAsync(stageContext, cancellationToken);
                 }
             }
             cancellationToken.ThrowIfCancellationRequested();
-            ValidateContext(context);
             if (!AreRequiredRootsReady(context))
                 throw new InvalidOperationException("初始化期间 NetworkRoot 已消失");
             context.IsRuntimeReady = true;
@@ -424,22 +331,13 @@ namespace ProjectGame.HotFix.Network.Runtime
 
         public void ActivatePreparedScope(NetworkScopePrepareContext context)
         {
-            ValidateCommittedContext(context);
             if (context.IsActivated) return;
-            if (!context.IsRuntimeReady || !context.IsCleanedUp)
-                throw new InvalidOperationException("Runtime Ready 和 Cleanup 完成后才能 Activate");
-            if (context.ActivationStarted)
-                throw new InvalidOperationException("Activate 失败后必须返回大厅，禁止重试部分激活的 Scope");
-            context.ActivationStarted = true;
             var stageContext = new NetworkScopeStageContext(this, context.PreviousMask, context.TargetMask, context.Revision);
             foreach (NetworkScopeLifecycle lifecycle in context.Participants)
             {
                 lifecycle.RequireAlive();
                 foreach (IScopeActivatable activator in lifecycle.Activators)
-                {
-                    NetworkScopeLifecycle.RequireComponent(activator);
                     activator.Activate(stageContext);
-                }
                 lifecycle.IsActivated = true;
             }
             context.IsActivated = true;
@@ -478,7 +376,6 @@ namespace ProjectGame.HotFix.Network.Runtime
         // (including the barriers) remain available to coordinate entry into Lobby.
         public void DespawnSceneScopedRootsForRecovery()
         {
-            EnsureServer("Recover NetworkScope");
             foreach (NetworkPrefabEntry entry in _catalog.Entries.OrderByDescending(entry => entry.SpawnOrder))
                 if (entry.Lifetime != NetworkPrefabLifetime.Persistent && TryGetInstance(entry.Id, out NetworkObject instance))
                     instance.Despawn();
@@ -491,17 +388,10 @@ namespace ProjectGame.HotFix.Network.Runtime
 
         public void ReleaseSceneScopedPrefabsForRecovery()
         {
-            if (_isPreparing || !AreSceneScopedRootsDespawned())
-                throw new InvalidOperationException("在途 Prepare/Root 尚未结束，禁止恢复 Scope");
             foreach (NetworkPrefabEntry entry in _catalog.Entries.OrderByDescending(entry => entry.SpawnOrder))
                 if (entry.Lifetime != NetworkPrefabLifetime.Persistent && _registry.IsPrepared(entry.Id))
                     _registry.Release(entry.Id);
             _activeSceneMask = NetworkSceneMask.None;
-        }
-
-        public bool HasInstance(NetworkPrefabId id)
-        {
-            return HasLiveInstance(id);
         }
 
         private bool HasLiveInstance(NetworkPrefabId id)
@@ -534,12 +424,6 @@ namespace ProjectGame.HotFix.Network.Runtime
             for (int i = prepared.Count - 1; i >= 0; i--)
             {
                 NetworkPrefabId id = prepared[i];
-                if (HasLiveInstance(id))
-                {
-                    throw new InvalidOperationException(
-                        $"NetworkPrefab {id} 仍存在实例，禁止 Release");
-                }
-
                 if (_registry.IsPrepared(id))
                     _registry.Release(id);
             }
@@ -547,10 +431,7 @@ namespace ProjectGame.HotFix.Network.Runtime
 
         private NetworkPrefabEntry GetEntry(NetworkPrefabId id)
         {
-            if (!_catalog.TryGetEntry(id, out NetworkPrefabEntry entry))
-                throw new KeyNotFoundException(
-                    $"NetworkPrefabCatalog 中不存在 Id：{id}");
-
+            _catalog.TryGetEntry(id, out NetworkPrefabEntry entry);
             return entry;
         }
 
@@ -560,54 +441,8 @@ namespace ProjectGame.HotFix.Network.Runtime
             if (!ownerScene.IsValid() || !ownerScene.isLoaded)
                 throw new InvalidOperationException(
                     $"SceneScoped Root {entry.Id} 的 Owner Scene 尚未加载：{entry.OwnerSceneName}");
-            if (instance.transform.parent != null)
-                throw new InvalidOperationException($"SceneScoped Root {entry.Id} 必须是根 GameObject");
             if (instance.gameObject.scene != ownerScene)
                 SceneManager.MoveGameObjectToScene(instance.gameObject, ownerScene);
-        }
-
-        private static void ValidateManagedRootPrefab(NetworkPrefabEntry entry,GameObject prefab)
-        {
-            NetworkObject networkObject = prefab.GetComponent<NetworkObject>();
-            if (networkObject == null)
-            {
-                throw new InvalidOperationException(
-                    $"NetworkPrefab 根节点缺少 NetworkObject：{entry.Id}");
-            }
-
-            NetworkScopeMember member = prefab.GetComponent<NetworkScopeMember>();
-            if (member == null || member.Id != entry.Id)
-            {
-                throw new InvalidOperationException(
-                    $"NetworkPrefab {entry.Id} 缺少匹配 Id 的 NetworkScopeMember");
-            }
-        }
-
-        private void EnsureServer(string operation)
-        {
-            if (!_networkManager.IsServer)
-                throw new InvalidOperationException($"只有 Server/Host 可以 {operation}");
-        }
-
-        private void ValidateContext(NetworkScopePrepareContext context)
-        {
-            if (context == null)
-                throw new ArgumentNullException(nameof(context));
-
-            if (!ReferenceEquals(context.Owner, this))
-                throw new InvalidOperationException("NetworkScopePrepareContext 不属于当前 Manager");
-
-            if (context.IsRolledBack)
-                throw new InvalidOperationException("该 NetworkScope Prepare 已经 Rollback");
-            if (context.IsInvalidated)
-                throw new InvalidOperationException("该 NetworkScope Context 已失效");
-        }
-
-        private void ValidateCommittedContext(NetworkScopePrepareContext context)
-        {
-            ValidateContext(context);
-            if (!context.IsCommitted)
-                throw new InvalidOperationException("NetworkScope 尚未 Commit");
         }
     }
 
@@ -616,7 +451,6 @@ namespace ProjectGame.HotFix.Network.Runtime
         private readonly List<NetworkPrefabId> _newlyPreparedIds = new List<NetworkPrefabId>();
         private readonly List<NetworkPrefabId> _newlySpawnedIds = new List<NetworkPrefabId>();
 
-        internal NetworkScopeManager Owner { get; }
         public NetworkSceneMask PreviousMask { get; }
         public NetworkSceneMask TargetMask { get; }
         public IReadOnlyList<NetworkPrefabId> NewlyPreparedIds => _newlyPreparedIds;
@@ -627,16 +461,13 @@ namespace ProjectGame.HotFix.Network.Runtime
         public bool IsCleanedUp { get; internal set; }
         public bool IsActivated { get; internal set; }
         public bool IsInvalidated { get; private set; }
-        internal bool StagesStarted;
-        internal bool ActivationStarted;
         internal int Revision;
         internal readonly List<NetworkScopeLifecycle> Participants = new List<NetworkScopeLifecycle>();
 
         public void Invalidate() => IsInvalidated = true;
 
-        internal NetworkScopePrepareContext(NetworkScopeManager owner,NetworkSceneMask previousMask,NetworkSceneMask targetMask)
+        internal NetworkScopePrepareContext(NetworkSceneMask previousMask, NetworkSceneMask targetMask)
         {
-            Owner = owner;
             PreviousMask = previousMask;
             TargetMask = targetMask;
         }

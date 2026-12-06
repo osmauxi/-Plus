@@ -23,16 +23,6 @@ namespace ProjectGame.HotFix.Gameplay.Network
         public NetworkSimulationConfig(int tickRate)
         {
             _tickRate = tickRate;
-            Validate();
-        }
-
-        public void Validate()
-        {
-            if (_tickRate < 20 || _tickRate > 120)
-            {
-                throw new InvalidOperationException(
-                    $"Gameplay 网络 TickRate 必须处于 20~120，当前值为 {_tickRate}。");
-            }
         }
     }
 }

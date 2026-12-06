@@ -49,12 +49,6 @@ namespace ProjectGame.HotFix.UI.Lobby
 
         #region 生命周期
 
-        /// <summary>缓存 View 并绑定 Overview 页面事件 </summary>
-        protected override void Awake()
-        {
-            base.Awake();
-        }
-
         /// <summary>初始化加入房间和开始按钮的默认显示 </summary>
         protected override void Start()
         {
@@ -205,9 +199,6 @@ namespace ProjectGame.HotFix.UI.Lobby
         /// </summary>
         private void HandleReady()
         {
-            if (!_isWorking) 
-                return;
-
             if (!NetworkManager.Singleton.IsConnectedClient)
             {
                 StartOfflineSinglePlayerAsync().Forget();
@@ -220,11 +211,6 @@ namespace ProjectGame.HotFix.UI.Lobby
 
             if (isSolo)
             {
-                // 单人模式由 LobbyNetworkManager 统一启动 Host 并转场，
-                // 避免 StartHost 回调异常后继续执行半初始化流程。
-                if (!NetworkManager.Singleton.IsConnectedClient)
-                    LobbyUIManager.Instance.OverviewCoordinator.PrepareConnectionPayload();
-
                 // 隐藏JoinGameUI
                 if (_isJoinGameUIVisible)
                     HideJoinGameUI();
@@ -275,8 +261,6 @@ namespace ProjectGame.HotFix.UI.Lobby
         /// </summary>
         private void HandleEquipmentSlot(int slotIndex)
         {
-            if (!_isWorking) return;
-
             ItemCategory category = slotIndex switch
             {
                 0 => ItemCategory.Skin,
@@ -305,7 +289,6 @@ namespace ProjectGame.HotFix.UI.Lobby
         /// </summary>
         private void HandleSettings()
         {
-            if (!_isWorking) return;
             LobbyUIManager.Instance.ChangeScreen(LobbyScreenState.Setting);
         }
 
@@ -331,8 +314,6 @@ namespace ProjectGame.HotFix.UI.Lobby
         /// <summary>根据当前房间状态显示或执行加入房间操作 </summary>
         private void HandleJoinGameToggle()
         {
-            if (!_isWorking) return;
-
             switch (_joinBtnState)
             {
                 case JoinGameBtnState.Hosting:
@@ -384,8 +365,6 @@ namespace ProjectGame.HotFix.UI.Lobby
         /// <summary>准备连接载荷并启动本地 Host </summary>
         private async void HandleCreateGame()
         {
-            if (!_isWorking) return;
-
             try
             {
                 await LobbyConnectionService.StartHostAsync(
@@ -422,15 +401,12 @@ namespace ProjectGame.HotFix.UI.Lobby
         /// <summary>显示客户端 IP 输入框 </summary>
         private void HandleJoinGame()
         {
-            if (!_isWorking) return;
             _joinGameView.ShowInputField(LanRuntimeContext.Endpoint.Host);
         }
 
         /// <summary>校验 IP、设置传输端点并启动客户端连接 </summary>
         private async void HandleJoinSubmit(string ip)
         {
-            if (!_isWorking) return;
-
             string cleanIP = (ip ?? string.Empty).Trim().Replace("\u200B", "");
             if (string.IsNullOrWhiteSpace(cleanIP))
                 cleanIP = LanRuntimeContext.Endpoint.Host;
@@ -640,10 +616,7 @@ namespace ProjectGame.HotFix.UI.Lobby
         /// <summary>停止并清理当前 JoinGame 动画序列 </summary>
         private void KillActiveTween()
         {
-            if (_currentTweenSeq != null && _currentTweenSeq.IsActive())
-            {
-                _currentTweenSeq.Kill();
-            }
+            _currentTweenSeq?.Kill();
             _currentTweenSeq = null;
         }
 

@@ -43,7 +43,7 @@ namespace ProjectGame.Bootstrap
             bool failed = false,
             bool completed = false)
         {
-            if (options == null || !options.Enabled)
+            if (!options.Enabled)
                 return;
 
             var status = new BenchmarkProcessStatus
@@ -68,11 +68,11 @@ namespace ProjectGame.Bootstrap
             out BenchmarkCaptureCommand command)
         {
             command = null;
-            if (options == null || !options.Enabled)
+            if (!options.Enabled)
                 return false;
 
             string path = Path.Combine(
-                Directory.GetParent(options.RoleResultDirectory)?.FullName ?? options.RoleResultDirectory,
+                Directory.GetParent(options.RoleResultDirectory).FullName,
                 CaptureCommandFileName);
             if (!File.Exists(path))
                 return false;

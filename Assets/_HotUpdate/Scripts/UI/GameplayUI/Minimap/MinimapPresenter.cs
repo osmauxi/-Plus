@@ -302,8 +302,7 @@ namespace ProjectGame.HotFix.UI.Gameplay.Minimap
 
         private void Clear()
         {
-            if (_view != null)
-                _view.Clear();
+            _view.Clear();
 
             _layout = null;
             _buildPlan = default;

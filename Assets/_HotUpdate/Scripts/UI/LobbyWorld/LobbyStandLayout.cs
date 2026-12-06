@@ -1,4 +1,3 @@
-using System;
 using UnityEngine;
 
 namespace ProjectGame.HotFix.Lobby
@@ -16,13 +15,7 @@ namespace ProjectGame.HotFix.Lobby
         /// <summary>
         /// 取得指定索引的展位视图 
         /// </summary>
-        public StandView GetStand(int index)
-        {
-            if ((uint)index >= (uint)_stands.Length)
-                throw new ArgumentOutOfRangeException(nameof(index), index, "展位索引越界");
-
-            return _stands[index];
-        }
+        public StandView GetStand(int index) => _stands[index];
 
         /// <summary>
         /// 取得指定展位的玩家模型生成点 

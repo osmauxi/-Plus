@@ -1,5 +1,4 @@
-﻿using System;
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace ProjectGame.HotFix.Character
 {
@@ -80,10 +79,8 @@ namespace ProjectGame.HotFix.Character
         private bool _weaponAimAllowed;
         private Vector3 _weaponAimWorldDirection;
         private Quaternion _weaponAimBaseLocalRotation;
-        private bool _hasWeaponAimBaseLocalRotation;
         private WeaponView _weaponAimCalibratedWeapon;
         private Quaternion _weaponAimMuzzlePoseOffset;
-        private bool _hasWeaponAimMuzzlePoseOffset;
         private float _weaponAimYaw;
         private float _weaponAimPoseWeight;
         private Vector3 _rightElbowBendDirection;
@@ -111,7 +108,8 @@ namespace ProjectGame.HotFix.Character
         private void Awake()
         {
             _animator = GetComponent<Animator>();
-            CacheWeaponAimBaseRotation();
+            if (_weaponAimPivot != null)
+                _weaponAimBaseLocalRotation = _weaponAimPivot.localRotation;
             _leftHandIkWeight = 0f;
             _rightHandIkWeight = 0f;
         }
@@ -186,29 +184,24 @@ namespace ProjectGame.HotFix.Character
         /// </summary>
         private void OnAnimatorIK(int layerIndex)
         {
-            Animator animator = Animator;
-
-            if (animator == null || !animator.isActiveAndEnabled)
-                return;
-
             // Humanoid 继续使用 Unity 原生 Animator IK；Generic 在 LateUpdate 走显式双骨骼求解 
-            if (!animator.isHuman)
+            if (!_animator.isHuman)
                 return;
 
             // 配置 WeaponAimPivot 的 Humanoid 也在 LateUpdate 使用统一双骨骼求解，
             // 保证顺序为 Spine Aim -> Weapon Aim -> Hand IK，避免原生 IK 早一帧读取旧目标 
             if (_weaponAimPivot != null)
             {
-                animator.SetIKPositionWeight(AvatarIKGoal.RightHand, 0f);
-                animator.SetIKRotationWeight(AvatarIKGoal.RightHand, 0f);
-                animator.SetIKPositionWeight(AvatarIKGoal.LeftHand, 0f);
-                animator.SetIKRotationWeight(AvatarIKGoal.LeftHand, 0f);
+                _animator.SetIKPositionWeight(AvatarIKGoal.RightHand, 0f);
+                _animator.SetIKRotationWeight(AvatarIKGoal.RightHand, 0f);
+                _animator.SetIKPositionWeight(AvatarIKGoal.LeftHand, 0f);
+                _animator.SetIKRotationWeight(AvatarIKGoal.LeftHand, 0f);
                 return;
             }
 
             Transform offHandGrip = _weaponView != null ? _weaponView.OffHandGrip : null;
             Transform mainHandGrip = _weaponView != null ? _weaponView.MainHandGrip : null;
-            Transform humanoidRightHand = animator.GetBoneTransform(HumanBodyBones.RightHand);
+            Transform humanoidRightHand = _animator.GetBoneTransform(HumanBodyBones.RightHand);
             bool canSolveRight = IsIndependentIKTarget(mainHandGrip, humanoidRightHand);
 
             UpdateIKWeight(
@@ -222,16 +215,16 @@ namespace ProjectGame.HotFix.Character
                 _leftHandIkBlendSpeed,
                 Time.deltaTime);
 
-            animator.SetIKPositionWeight(
+            _animator.SetIKPositionWeight(
                 AvatarIKGoal.RightHand,
                 _rightHandIkWeight * _rightHandPositionWeight);
-            animator.SetIKRotationWeight(
+            _animator.SetIKRotationWeight(
                 AvatarIKGoal.RightHand,
                 _rightHandIkWeight * _rightHandRotationWeight);
 
             if (canSolveRight && _rightHandIkWeight > 0f)
             {
-                animator.SetIKPosition(AvatarIKGoal.RightHand, mainHandGrip.position);
+                _animator.SetIKPosition(AvatarIKGoal.RightHand, mainHandGrip.position);
                 Quaternion rightTargetRotation =
                     mainHandGrip.rotation *
                     Quaternion.Euler(_rightHandRotationOffsetEuler);
@@ -242,24 +235,24 @@ namespace ProjectGame.HotFix.Character
                         rightTargetRotation,
                         _rightHandMaxRotationCorrection);
                 }
-                animator.SetIKRotation(AvatarIKGoal.RightHand, rightTargetRotation);
+                _animator.SetIKRotation(AvatarIKGoal.RightHand, rightTargetRotation);
             }
 
-            animator.SetIKPositionWeight(
+            _animator.SetIKPositionWeight(
                 AvatarIKGoal.LeftHand,
                 _leftHandIkWeight * _leftHandPositionWeight);
-            animator.SetIKRotationWeight(
+            _animator.SetIKRotationWeight(
                 AvatarIKGoal.LeftHand,
                 _leftHandIkWeight * _leftHandRotationWeight);
 
             if (offHandGrip == null || _leftHandIkWeight <= 0f)
                 return;
 
-            animator.SetIKPosition(AvatarIKGoal.LeftHand, offHandGrip.position);
+            _animator.SetIKPosition(AvatarIKGoal.LeftHand, offHandGrip.position);
             Quaternion leftTargetRotation =
                 offHandGrip.rotation *
                 Quaternion.Euler(_leftHandRotationOffsetEuler);
-            Transform humanoidLeftHand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
+            Transform humanoidLeftHand = _animator.GetBoneTransform(HumanBodyBones.LeftHand);
             if (_leftHandMaxRotationCorrection < 180f && humanoidLeftHand != null)
             {
                 leftTargetRotation = Quaternion.RotateTowards(
@@ -267,7 +260,7 @@ namespace ProjectGame.HotFix.Character
                     leftTargetRotation,
                     _leftHandMaxRotationCorrection);
             }
-            animator.SetIKRotation(AvatarIKGoal.LeftHand, leftTargetRotation);
+            _animator.SetIKRotation(AvatarIKGoal.LeftHand, leftTargetRotation);
         }
 
         /// <summary>
@@ -276,35 +269,34 @@ namespace ProjectGame.HotFix.Character
         /// </summary>
         private void LateUpdate()
         {
-            Animator animator = Animator;
-            if (animator == null || !animator.isActiveAndEnabled)
+            if (!_animator.isActiveAndEnabled)
                 return;
 
             UpdateWeaponHorizontalAim(Time.deltaTime);
 
             // 没有独立 Aim Pivot 的 Humanoid 保持旧的原生 OnAnimatorIK 路径 
-            if (animator.isHuman && _weaponAimPivot == null)
+            if (_animator.isHuman && _weaponAimPivot == null)
                 return;
 
             Transform offHandGrip = _weaponView != null ? _weaponView.OffHandGrip : null;
             Transform mainHandGrip = _weaponView != null ? _weaponView.MainHandGrip : null;
-            Transform rightUpperArm = animator.isHuman
-                ? animator.GetBoneTransform(HumanBodyBones.RightUpperArm)
+            Transform rightUpperArm = _animator.isHuman
+                ? _animator.GetBoneTransform(HumanBodyBones.RightUpperArm)
                 : _genericRightUpperArm;
-            Transform rightForearm = animator.isHuman
-                ? animator.GetBoneTransform(HumanBodyBones.RightLowerArm)
+            Transform rightForearm = _animator.isHuman
+                ? _animator.GetBoneTransform(HumanBodyBones.RightLowerArm)
                 : _genericRightForearm;
-            Transform rightHand = animator.isHuman
-                ? animator.GetBoneTransform(HumanBodyBones.RightHand)
+            Transform rightHand = _animator.isHuman
+                ? _animator.GetBoneTransform(HumanBodyBones.RightHand)
                 : _genericRightHand;
-            Transform leftUpperArm = animator.isHuman
-                ? animator.GetBoneTransform(HumanBodyBones.LeftUpperArm)
+            Transform leftUpperArm = _animator.isHuman
+                ? _animator.GetBoneTransform(HumanBodyBones.LeftUpperArm)
                 : _genericLeftUpperArm;
-            Transform leftForearm = animator.isHuman
-                ? animator.GetBoneTransform(HumanBodyBones.LeftLowerArm)
+            Transform leftForearm = _animator.isHuman
+                ? _animator.GetBoneTransform(HumanBodyBones.LeftLowerArm)
                 : _genericLeftForearm;
-            Transform leftHand = animator.isHuman
-                ? animator.GetBoneTransform(HumanBodyBones.LeftHand)
+            Transform leftHand = _animator.isHuman
+                ? _animator.GetBoneTransform(HumanBodyBones.LeftHand)
                 : _genericLeftHand;
             bool canSolveRight =
                 HasArmBones(rightUpperArm, rightForearm, rightHand) &&
@@ -354,7 +346,6 @@ namespace ProjectGame.HotFix.Character
                 _leftHandIkWeight * _leftHandPositionWeight,
                 _leftHandIkWeight * _leftHandRotationWeight,
                 _leftHandMaxRotationCorrection);
-
         }
 
         /// <summary>
@@ -365,12 +356,6 @@ namespace ProjectGame.HotFix.Character
         private void UpdateWeaponHorizontalAim(float deltaTime)
         {
             if (_weaponAimPivot == null)
-                return;
-
-            if (!_hasWeaponAimBaseLocalRotation)
-                CacheWeaponAimBaseRotation();
-
-            if (!_hasWeaponAimBaseLocalRotation)
                 return;
 
             _weaponAimPivot.localRotation = _weaponAimBaseLocalRotation;
@@ -385,7 +370,7 @@ namespace ProjectGame.HotFix.Character
             // 而不是第一次按下瞄准后已经进入过渡的动画姿势 
             if (muzzle != null &&
                 neutralForward.sqrMagnitude > 0.000001f &&
-                (!_hasWeaponAimMuzzlePoseOffset || _weaponAimCalibratedWeapon != _weaponView))
+                _weaponAimCalibratedWeapon != _weaponView)
             {
                 Quaternion neutralHorizontalFrame = Quaternion.LookRotation(
                     neutralForward.normalized,
@@ -394,13 +379,12 @@ namespace ProjectGame.HotFix.Character
                     Quaternion.Inverse(neutralHorizontalFrame) *
                     muzzle.rotation;
                 _weaponAimCalibratedWeapon = _weaponView;
-                _hasWeaponAimMuzzlePoseOffset = true;
             }
 
             bool canAim =
                 _weaponAimAllowed &&
                 muzzle != null &&
-                _hasWeaponAimMuzzlePoseOffset &&
+                _weaponAimCalibratedWeapon == _weaponView &&
                 neutralForward.sqrMagnitude > 0.000001f &&
                 _weaponAimWorldDirection.sqrMagnitude > 0.000001f;
             float targetYaw = 0f;
@@ -456,23 +440,10 @@ namespace ProjectGame.HotFix.Character
                 _weaponAimPoseWeight);
         }
 
-        private void CacheWeaponAimBaseRotation()
-        {
-            if (_weaponAimPivot == null)
-            {
-                _hasWeaponAimBaseLocalRotation = false;
-                return;
-            }
-
-            _weaponAimBaseLocalRotation = _weaponAimPivot.localRotation;
-            _hasWeaponAimBaseLocalRotation = true;
-        }
-
         private void ResetWeaponAimCalibration()
         {
             _weaponAimCalibratedWeapon = null;
             _weaponAimMuzzlePoseOffset = Quaternion.identity;
-            _hasWeaponAimMuzzlePoseOffset = false;
         }
 
         private static bool HasArmBones(Transform upperArm, Transform forearm, Transform hand)
@@ -663,7 +634,7 @@ namespace ProjectGame.HotFix.Character
 
         private void OnDisable()
         {
-            if (_weaponAimPivot != null && _hasWeaponAimBaseLocalRotation)
+            if (_weaponAimPivot != null)
                 _weaponAimPivot.localRotation = _weaponAimBaseLocalRotation;
 
             _weaponAimAllowed = false;

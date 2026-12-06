@@ -100,7 +100,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             {
                 _lifetimeCts = new CancellationTokenSource();
 
-                RegisterConfiguredDefinitions(cancellationToken);
+                RegisterConfiguredDefinitions();
 
                 IsInitialized = true;
 
@@ -116,13 +116,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
         public async UniTask PreparePoolAsync(string poolId, CancellationToken cancellationToken)
         {
-            EnsureInitialized();
-
-            if (string.IsNullOrWhiteSpace(poolId))
-                throw new ArgumentException("PoolId 不能为空 ", nameof(poolId));
-
-            if (!_entriesById.TryGetValue(poolId, out PoolEntry entry))
-                throw new KeyNotFoundException($"没有登记对象池定义：{poolId}");
+            PoolEntry entry = _entriesById[poolId];
 
             if (entry.IsPrepared)
                 return;
@@ -141,19 +135,19 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             //当前调用方取消，只停止自己的等待 
             await entry.PrepareCompletion.Task.AttachExternalCancellation(cancellationToken);
         }
+
         private async UniTaskVoid PrepareEntryAsync(PoolEntry entry, CancellationToken cancellationToken)
         {
             AsyncOperationHandle<GameObject> handle = default;
-            bool hasHandle = false;
 
             try
             {
-                //AssetReference作为Addressables.LoadAssetAsync的Key直接指定加载对象 
                 //Pool保存返回的Handle，直到Shutdown时释放 
                 handle = Addressables.LoadAssetAsync<GameObject>(entry.Config.PrefabAddress);
-                hasHandle = true;
 
                 GameObject prefab = await handle.ToUniTask(cancellationToken: cancellationToken);
+
+                cancellationToken.ThrowIfCancellationRequested();
 
                 if (handle.Status != AsyncOperationStatus.Succeeded || prefab == null)
                     throw new InvalidOperationException($"Addressable Prefab 加载失败：Pool={entry.Config.Id}");
@@ -162,6 +156,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
                 entry.PrefabScale = prefab.transform.localScale;
                 entry.PrefabHandle = handle;
                 entry.HasPrefabHandle = true;
+                handle = default;
                 //这个资源预制件被加载出来之后，进行这个池子的注册，创建和初始化，之后就可以正常使用了 
                 CreateRuntimePool(entry);
                 PrewarmPool(entry.Pool, entry.Config.InitialCapacity);
@@ -175,11 +170,10 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             catch (Exception exception)
             {
                 //创建池或Prewarm中途失败时，回收已经产生的实例 
-                RollbackPrepare(entry);
-                
-                //如果Handle还没有转移给 entry，
-                //在这里释放当前局部 Handle 
-                if (hasHandle && !entry.HasPrefabHandle && handle.IsValid())
+                ReleaseEntryResources(entry);
+
+                //如果Handle还没有转移给 entry，在这里释放当前局部 Handle 
+                if (handle.IsValid())
                     Addressables.Release(handle);
 
                 entry.PrepareCompletion?.TrySetException(exception);
@@ -189,24 +183,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
                 entry.IsPreparing = false;
             }
         }
-        private void RollbackPrepare(PoolEntry entry)
-        {
-            if (entry.Pool != null)
-            {
-                entry.Pool.Clear();
-                entry.Pool = null;
-            }
-
-            entry.Prefab = null;
-            entry.IsPrepared = false;
-            entry.RentedCount = 0;
-
-            if (entry.HasPrefabHandle && entry.PrefabHandle.IsValid())
-                Addressables.Release(entry.PrefabHandle);
-
-            entry.PrefabHandle = default;
-            entry.HasPrefabHandle = false;
-        }
 
         /// <summary>
         /// 批量准备一组池 
@@ -214,11 +190,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// </summary>
         public async UniTask PreparePoolsAsync(IEnumerable<string> poolIds, CancellationToken cancellationToken)
         {
-            EnsureInitialized();
-
-            if (poolIds == null)
-                throw new ArgumentNullException(nameof(poolIds));
-
             HashSet<string> uniquePoolIds = new(StringComparer.Ordinal);
 
             foreach (string poolId in poolIds)
@@ -255,22 +226,12 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// </summary>
         public GameObject Rent(string poolId, Vector3 position, Quaternion rotation, Transform parent = null)
         {
-            EnsureInitialized();
+            PoolEntry entry = _entriesById[poolId];
 
-            if (string.IsNullOrWhiteSpace(poolId))
-                throw new ArgumentException("PoolId 不能为空 ", nameof(poolId));
-
-            if (!_entriesById.TryGetValue(poolId, out PoolEntry entry))
-                throw new KeyNotFoundException($"没有登记对象池定义：{poolId}");
-
-            if (!entry.IsPrepared || entry.Pool == null)
+            if (!entry.IsPrepared)
                 throw new InvalidOperationException($"对象池尚未 Prepare，不能 Rent：{poolId}");
 
             GameObject instance = entry.Pool.Get();
-
-            if (instance == null)
-                throw new InvalidOperationException($"对象池返回了空实例：{poolId}");
-
             int instanceId = instance.GetInstanceID();
 
             if (!_rentedInstanceIds.Add(instanceId))
@@ -327,12 +288,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             }
 
             entry.RentedCount--;
-            if (entry.RentedCount < 0)
-            {
-                entry.RentedCount = 0;
-                Debug.LogError($"[{nameof(LocalObjectPool)}] Pool={entry.Config.Id} 的 RentedCount 出现异常 ");
-            }
-
 
             InvokeReturnCallbacks(instanceId);
             entry.Pool.Release(instance);
@@ -341,37 +296,27 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// <summary>
         /// 卸载一个已经Prepare的对象池 
         /// 要求当前池没有任何租出实例 
-        /// 成功后Poo配置仍然存在，可以再次 Prepare 
+        /// 成功后Pool配置仍然存在，可以再次 Prepare 
         /// </summary>
         public bool ReleasePool(string poolId)
         {
-            EnsureInitialized();
+            PoolEntry entry = _entriesById[poolId];
 
-            if (string.IsNullOrWhiteSpace(poolId))
-                throw new ArgumentException("PoolId 不能为空 ", nameof(poolId));
-
-            if (!_entriesById.TryGetValue(poolId, out PoolEntry entry))
-                throw new KeyNotFoundException($"没有登记对象池定义：{poolId}");
-
-            if (!CanReleaseEntry(entry, true))
+            if (!CanReleaseEntry(entry))
                 return false;
 
-            ReleasePreparedEntry(entry);
+            ReleaseEntryResources(entry);
 
             Debug.Log($"[{nameof(LocalObjectPool)}] Pool 已释放：{poolId}");
 
             return true;
         }
+
         /// <summary>
         /// 批量卸载已经Prepare的对象池
         /// </summary>
         public bool ReleasePools(IEnumerable<string> poolIds)
         {
-            EnsureInitialized();
-
-            if (poolIds == null)
-                throw new ArgumentNullException(nameof(poolIds));
-
             HashSet<string> uniquePoolIds = new(StringComparer.Ordinal);
 
             foreach (string poolId in poolIds)
@@ -386,19 +331,13 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             //这里先遍历保证能够释放所有池，如果有一个池不满足条件，就不释放任何池 
             foreach (string poolId in uniquePoolIds)
             {
-                if (!_entriesById.TryGetValue(poolId, out PoolEntry entry))
-                    throw new KeyNotFoundException($"没有登记对象池定义：{poolId}");
-
-                if (!CanReleaseEntry(entry, true))
+                if (!CanReleaseEntry(_entriesById[poolId]))
                     return false;
             }
 
             //统一释放所有池
             foreach (string poolId in uniquePoolIds)
-            {
-                PoolEntry entry = _entriesById[poolId];
-                ReleasePreparedEntry(entry);
-            }
+                ReleaseEntryResources(_entriesById[poolId]);
 
             Debug.Log($"[{nameof(LocalObjectPool)}] 批量释放完成，PoolCount={uniquePoolIds.Count}");
 
@@ -407,29 +346,25 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
         public bool ReleaseAllPreparedPools()
         {
-            EnsureInitialized();
-
             foreach (PoolEntry entry in _entriesById.Values)
             {
-                if (!CanReleaseEntry(entry, true))
+                if (!CanReleaseEntry(entry))
                     return false;
             }
 
             foreach (PoolEntry entry in _entriesById.Values)
-                ReleasePreparedEntry(entry);
+                ReleaseEntryResources(entry);
 
             Debug.Log($"[{nameof(LocalObjectPool)}] 所有已准备 Pool 均已释放 ");
 
             return true;
         }
 
-        private void ReleasePreparedEntry(PoolEntry entry)
+        /// <summary>
+        /// 销毁单个 Pool 的全部实例并释放 Addressables Handle（兼容正常释放与 Prepare 失败回滚）
+        /// </summary>
+        private void ReleaseEntryResources(PoolEntry entry)
         {
-            if (!entry.IsPrepared)
-                return;
-
-            //此时RentedCount必须为 0 
-            //所有实例都在池内，所以Clear能销毁全部实例 
             if (entry.Pool != null)
             {
                 entry.Pool.Clear();
@@ -450,7 +385,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             entry.RentedCount = 0;
         }
 
-        private bool CanReleaseEntry(PoolEntry entry, bool logError)
+        private bool CanReleaseEntry(PoolEntry entry)
         {
             //没加载，本身就已经是Released状态 
             if (!entry.IsPrepared && !entry.IsPreparing)
@@ -458,17 +393,13 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
             if (entry.IsPreparing)
             {
-                if (logError)
-                    Debug.LogWarning($"[{nameof(LocalObjectPool)}] Pool 正在 Prepare，暂时不能 Release：{entry.Config.Id}");
-
+                Debug.LogWarning($"[{nameof(LocalObjectPool)}] Pool 正在 Prepare，暂时不能 Release：{entry.Config.Id}");
                 return false;
             }
 
             if (entry.RentedCount > 0)
             {
-                if (logError)
-                    Debug.LogWarning($"[{nameof(LocalObjectPool)}] Pool={entry.Config.Id} 仍有 {entry.RentedCount} 个实例在使用，不能 Release ");
-
+                Debug.LogWarning($"[{nameof(LocalObjectPool)}] Pool={entry.Config.Id} 仍有 {entry.RentedCount} 个实例在使用，不能 Release ");
                 return false;
             }
 
@@ -477,12 +408,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
         public int GetPoolRentedCount(string poolId)
         {
-            EnsureInitialized();
-
-            if (!_entriesById.TryGetValue(poolId, out PoolEntry entry))
-                throw new KeyNotFoundException($"没有登记对象池定义：{poolId}");
-
-            return entry.RentedCount;
+            return _entriesById[poolId].RentedCount;
         }
 
         /// <summary>
@@ -505,7 +431,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         }
 
         public async UniTask ShutdownAsync(CancellationToken cancellationToken)
-        {    
+        {
             //Shutdown不能被外部Token中途打断 
             //先取消池自身的加载任务，再等待它们结束 
             _lifetimeCts?.Cancel();
@@ -536,51 +462,18 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// <summary>
         /// 初始化阶段只登记配置，不建立 ObjectPool 
         /// </summary>
-        private void RegisterConfiguredDefinitions(CancellationToken cancellationToken)
+        private void RegisterConfiguredDefinitions()
         {
-            Dictionary<int, Config_LocalObjectPool> table = ConfigManager.Instance.GetTable<Config_LocalObjectPool>();
-
-            if (table == null)
-                throw new InvalidOperationException("未加载 LocalObjectPool 配置表 ");
-
-            var configIds = new List<int>(table.Keys);
-            configIds.Sort();
-
-            for (int index = 0; index < configIds.Count; index++)
+            foreach (Config_LocalObjectPool row in ConfigManager.Instance.GetTable<Config_LocalObjectPool>().Values)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                int configId = configIds[index];
-                Config_LocalObjectPool row = table[configId];
-
-                if (row == null)
-                    throw new InvalidOperationException($"LocalObjectPool 配置为空，ConfigId={configId}");
-
-                if (row.ConfigId != configId)
-                    throw new InvalidOperationException(
-                        $"LocalObjectPool 配置主键不一致：DictionaryKey={configId}，ConfigId={row.ConfigId}");
-
                 var config = new PoolItemConfig(
                     row.PoolId,
                     row.PrefabAddress,
                     row.InitialCapacity,
                     row.MaxSize);
 
-                RegisterDefinition(row.GroupName, config);
+                _entriesById.Add(config.Id, new PoolEntry { Config = config });
             }
-        }
-
-        private void RegisterDefinition(string groupName, PoolItemConfig config)
-        {
-            config.Validate(groupName);
-
-            if (_entriesById.ContainsKey(config.Id))
-                throw new InvalidOperationException($"PoolId 重复：{config.Id}");
-
-            _entriesById.Add(config.Id, new PoolEntry
-            {
-                Config = config
-            });
         }
 
         /// <summary>
@@ -588,9 +481,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// </summary>
         private void CreateRuntimePool(PoolEntry entry)
         {
-            if (entry.Prefab == null)
-                throw new InvalidOperationException($"Pool={entry.Config.Id} 尚未取得 Prefab ");
-
             entry.Pool = new ObjectPool<GameObject>(
                 createFunc: () => CreateInstance(entry),
                 actionOnGet: null,
@@ -616,7 +506,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
             _entryByInstanceId.Add(instanceId, entry);
             _instances.Add(instanceId, instance);
-            _poolableCallbacks.Add(instanceId, CollectPoolableCallbacks(instance));
+            _poolableCallbacks.Add(instanceId, instance.GetComponentsInChildren<IPoolable>(true));
 
             return instance;
         }
@@ -669,24 +559,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
                 targetPool.Release(instances[i]);
         }
 
-        private static IPoolable[] CollectPoolableCallbacks(GameObject instance)
-        {
-            MonoBehaviour[] behaviours = instance.GetComponentsInChildren<MonoBehaviour>(true);
-
-            if (behaviours == null || behaviours.Length == 0)
-                return Array.Empty<IPoolable>();
-
-            List<IPoolable> callbacks = new();
-
-            for (int i = 0; i < behaviours.Length; i++)
-            {
-                if (behaviours[i] is IPoolable poolable)
-                    callbacks.Add(poolable);
-            }
-
-            return callbacks.ToArray();
-        }
-
         private void InvokeRentCallbacks(int instanceId)
         {
             if (!_poolableCallbacks.TryGetValue(instanceId, out IPoolable[] callbacks))
@@ -732,11 +604,11 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             }
 
             DestroyRemainingRentedInstances();
-  
+
             //现在所有池的 RentedCount 都应该为 0 
             //逐池释放对象、Prefab 和 Addressables Handle 
             foreach (PoolEntry entry in _entriesById.Values)
-                ReleasePreparedEntry(entry);
+                ReleaseEntryResources(entry);
 
             _rentedInstanceIds.Clear();
             _poolableCallbacks.Clear();
@@ -779,12 +651,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             }
         }
 
-        private void EnsureInitialized()
-        {
-            if (!IsInitialized)
-                throw new InvalidOperationException($"{nameof(LocalObjectPool)} 尚未初始化，请确认它已加入 GameRuntimeBootstrap ");
-        }
-
         private void DisposeLifetimeToken()
         {
             if (_lifetimeCts == null)
@@ -799,10 +665,9 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         {
             if (Instance != this)
                 return;
-    
-           //正常流程应通过 Bootstrap 调用 ShutdownAsync 
-           //OnDestroy 只作为场景被直接销毁时的最终兜底 
-            _lifetimeCts?.Cancel();
+
+            //正常流程应通过 Bootstrap 调用 ShutdownAsync 
+            //OnDestroy 只作为场景被直接销毁时的最终兜底 
             ShutdownInternal();
 
             Instance = null;

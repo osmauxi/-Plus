@@ -50,7 +50,7 @@ namespace ProjectGame.HotFix.Gameplay.Benchmarking
 
         private void Update()
         {
-            if (!_configured || _syncController == null || !_syncController.IsSimulationInitialized)
+            if (!_configured || !_syncController.IsSimulationInitialized)
                 return;
 
             Vector3 position = transform.position;

@@ -172,21 +172,11 @@ namespace ProjectGame.HotFix.Lobby
         }
 
         /// <summary>
-        /// 校验名字点击目标并向上层发出改名请求 
+        /// 进入名字编辑并向上层发出改名请求 
         /// </summary>
         private void HandleNameClicked(int standIndex)
         {
-            if (!_nameEditEnabled)
-                return;
-
-            if (!_localPlayerFlags[standIndex])
-            {
-                Debug.LogWarning($"[StandManager] 展位 {standIndex} 不属于本地玩家，拒绝改名");
-                return;
-            }
-
-            StandView stand = _layout.GetStand(standIndex);
-            stand.BeginNameEdit(newName => OnPlayerNameChanged?.Invoke(standIndex, newName));
+            _layout.GetStand(standIndex).BeginNameEdit(newName => OnPlayerNameChanged?.Invoke(standIndex, newName));
         }
     }
 }

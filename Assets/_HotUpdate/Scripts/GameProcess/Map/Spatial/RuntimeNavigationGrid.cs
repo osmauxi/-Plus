@@ -1,7 +1,6 @@
 using ProjectGame.Core.Navigation;
 using System;
 using Unity.Profiling;
-using UnityEngine;
 
 namespace ProjectGame.HotFix.Gameplay.Map
 {
@@ -61,11 +60,11 @@ namespace ProjectGame.HotFix.Gameplay.Map
         private int _cachedCostVersion = -1;
         private int _cachedTopologyReferenceCostVersion = -1;
 
-        //避障拓扑版本号，每次动态阻挡信息改变时+1
+        // 避障拓扑版本号，每次动态阻挡信息改变时+1
         public int TopologyVersion { get; private set; }
-        //避障Cost版本号，每次动态Cost信息改变时+1
+        // 避障Cost版本号，每次动态Cost信息改变时+1
         public int CostVersion { get; private set; }
-        //不含怪物密度的Cost版本号，仅普通AdditionalCost变化时+1
+        // 不含怪物密度的Cost版本号，仅普通AdditionalCost变化时+1
         public int TopologyReferenceCostVersion { get; private set; }
 
         public int Width => _staticData.Width;
@@ -73,9 +72,9 @@ namespace ProjectGame.HotFix.Gameplay.Map
 
         public RuntimeNavigationGrid(RoomSpatialData staticData)
         {
-            _staticData = staticData ?? throw new ArgumentNullException(nameof(staticData));
+            _staticData = staticData;
 
-            int count = checked(Width * Height);
+            int count = Width * Height;
 
             _dynamicBlocked = new bool[count];
             _additionalCost = new ushort[count];
@@ -97,11 +96,13 @@ namespace ProjectGame.HotFix.Gameplay.Map
                 }
             }
         }
+
         public byte[] GetWalkableKernel()
         {
             RefreshTopologyCache();
             return _walkableCache;
         }
+
         public bool IsWalkable(int x, int y)
         {
             if (!IsValid(x, y))
@@ -125,6 +126,7 @@ namespace ProjectGame.HotFix.Gameplay.Map
                 _connectionMask,
                 _combinedCost);
         }
+
         /// <summary>
         /// 构建不含怪物密度的参考Kernel，用于判断密度Flow是否在墙边背离基础拓扑。
         /// </summary>
@@ -149,6 +151,7 @@ namespace ProjectGame.HotFix.Gameplay.Map
                 _connectionMask,
                 _topologyReferenceCost);
         }
+
         private void RefreshTopologyCache()
         {
             if (_cachedTopologyVersion == TopologyVersion)
@@ -160,7 +163,7 @@ namespace ProjectGame.HotFix.Gameplay.Map
             int height = Height;
             int count = width * height;
 
-            //先得到当前最终Walkable状态
+            // 先得到当前最终Walkable状态
             using (BuildWalkableMarker.Auto())
             {
                 for (int i = 0; i < count; i++)
@@ -172,7 +175,7 @@ namespace ProjectGame.HotFix.Gameplay.Map
                 }
             }
 
-            //将八方向能否移动提前压进一个byte
+            // 将八方向能否移动提前压进一个byte
             using (BuildConnectionsMarker.Auto())
             {
                 NavigationTopologyKernel.BuildConnections(
@@ -184,6 +187,7 @@ namespace ProjectGame.HotFix.Gameplay.Map
 
             _cachedTopologyVersion = TopologyVersion;
         }
+
         private void RefreshCostCache()
         {
             if (_cachedCostVersion == CostVersion)
@@ -196,6 +200,7 @@ namespace ProjectGame.HotFix.Gameplay.Map
 
             _cachedCostVersion = CostVersion;
         }
+
         public bool TryGetDebugCell(int x, int y, out NavigationGridCellDebugData cell)
         {
             if (!IsValid(x, y))
@@ -231,6 +236,7 @@ namespace ProjectGame.HotFix.Gameplay.Map
 
             return changed;
         }
+
         public void SetBlocked(int x, int y, bool blocked)
         {
             if (!IsValid(x, y))

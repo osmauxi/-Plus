@@ -140,10 +140,6 @@ namespace ProjectGame.Bootstrap
                 try
                 {
                     catalogsToUpdate = await checkCatalogHandle.ToUniTask();
-                    if (checkCatalogHandle.Status == AsyncOperationStatus.Failed)
-                    {
-                        throw checkCatalogHandle.OperationException ?? new InvalidOperationException("检查远端 Catalog 失败");
-                    }
                 }
                 finally
                 {
@@ -163,10 +159,6 @@ namespace ProjectGame.Bootstrap
                     try
                     {
                         await updateHandle.ToUniTask();
-                        if (updateHandle.Status == AsyncOperationStatus.Failed)
-                        {
-                            throw updateHandle.OperationException ?? new InvalidOperationException("更新远端 Catalog 失败");
-                        }
                     }
                     finally
                     {
@@ -213,7 +205,6 @@ namespace ProjectGame.Bootstrap
                 return;
 
             _addressablesNetworkingConfigured = true;
-            int requestTimeout = Mathf.Max(1, webRequestTimeoutSeconds);
             //InternalIdTransformFunc是Addressables准备访问资源时得到的地址
             Func<IResourceLocation, string> previousTransform = Addressables.InternalIdTransformFunc;
             //location.InternalId基本相当于Addressable准备去找的资源
@@ -228,16 +219,16 @@ namespace ProjectGame.Bootstrap
                     return RewriteAddressablesUrl(internalId, endpoint);
                 }
             };
-            //Addressable准备发送UnityWebRequest，给他上15秒超时
+            //Addressable准备发送UnityWebRequest，给他上超时
             Action<UnityEngine.Networking.UnityWebRequest> previousOverride = Addressables.WebRequestOverride;
             Addressables.WebRequestOverride = request =>
             {
                 previousOverride?.Invoke(request);
                 if (request.timeout <= 0)
-                    request.timeout = requestTimeout;
+                    request.timeout = webRequestTimeoutSeconds;
             };
 
-            Debug.Log($"[Bootstrap] Addressables 网络保护已启用，请求超时 {requestTimeout} 秒");
+            Debug.Log($"[Bootstrap] Addressables 网络保护已启用，请求超时 {webRequestTimeoutSeconds} 秒");
         }
         /// <summary>
         /// 动态拼接服务器URL
@@ -288,9 +279,9 @@ namespace ProjectGame.Bootstrap
 
 
             BenchmarkLaunchOptions benchmark = BenchmarkLaunchOptions.Current;
-            if (benchmark.Enabled && !string.IsNullOrWhiteSpace(benchmark.ContentRoot))
+            if (benchmark.Enabled && !string.IsNullOrEmpty(benchmark.ContentRoot))
             {
-                if (TryRewriteToLocalAddressablesFile(runtimeUri, out string benchmarkFileUrl))
+                if (TryRewriteToLocalAddressablesFile(runtimeUri, benchmark.ContentRoot, out string benchmarkFileUrl))
                     return benchmarkFileUrl;
                 throw new FileNotFoundException(
                     $"Benchmark 本地 Addressables 内容缺失：{runtimeUri.AbsolutePath}",
@@ -302,7 +293,9 @@ namespace ProjectGame.Bootstrap
                 return runtimeUri.AbsoluteUri;
 
             //当前服务器就是本机，优先直接读取 ServerData 文件。
-            if (TryRewriteToLocalAddressablesFile(runtimeUri,out string localFileUrl))
+            string localRoot = ResolveLocalAddressablesRoot();
+            if (!string.IsNullOrEmpty(localRoot) &&
+                TryRewriteToLocalAddressablesFile(runtimeUri, localRoot, out string localFileUrl))
             {
                 return localFileUrl;
             }
@@ -382,26 +375,11 @@ namespace ProjectGame.Bootstrap
                     }
 
                     await downloadHandle.ToUniTask();
-
-                    if (downloadHandle.Status == AsyncOperationStatus.Failed)
-                    {
-                        throw downloadHandle.OperationException ?? new InvalidOperationException("完整 Addressables 资源更新失败");
-                    }
                 }
                 finally
                 {
                     if (downloadHandle.IsValid())
                         Addressables.Release(downloadHandle);
-                }
-
-                //下载操作虽然报告成功，再从Catalog + Cache角度确认一次。
-                long remainingSize = await GetRemainingDownloadSizeAsync();
-
-                if (remainingSize > 0)
-                {
-                    throw new InvalidOperationException(
-                        $"资源更新结束后仍缺少 " +
-                        $"{FormatBytes(remainingSize)} 内容，禁止进入游戏。");
                 }
 
                 _downloadProgress = 1f;
@@ -425,15 +403,7 @@ namespace ProjectGame.Bootstrap
 
             try
             {
-                long downloadSize = await handle.ToUniTask();
-
-                if (handle.Status == AsyncOperationStatus.Failed)
-                {
-                    throw handle.OperationException ?? new InvalidOperationException(
-                              "检查完整资源更新大小失败");
-                }
-
-                return downloadSize;
+                return await handle.ToUniTask();
             }
             finally
             {
@@ -443,33 +413,21 @@ namespace ProjectGame.Bootstrap
         }
         private static bool TryRewriteToLocalAddressablesFile(
             Uri remoteUri,
+            string rootPath,
             out string localFileUrl)
         {
             using var _ = AddressablesLocalFileMarker.Auto();
 
             localFileUrl = null;
-            string root = ResolveLocalAddressablesRoot();
-            if (string.IsNullOrEmpty(root))
-                return false;
-
             string relativePath = Uri.UnescapeDataString(
                     remoteUri.AbsolutePath.TrimStart('/'))
                 .Replace('/', Path.DirectorySeparatorChar);
             if (string.IsNullOrWhiteSpace(relativePath))
                 return false;
 
-            string rootPath = Path.GetFullPath(root)
-                .TrimEnd(Path.DirectorySeparatorChar,
-                    Path.AltDirectorySeparatorChar);
-            string filePath = Path.GetFullPath(
-                Path.Combine(rootPath, relativePath));
-            string rootPrefix = rootPath + Path.DirectorySeparatorChar;
-            if (!filePath.StartsWith(rootPrefix,
-                    StringComparison.OrdinalIgnoreCase) ||
-                !File.Exists(filePath))
-            {
+            string filePath = Path.Combine(rootPath, relativePath);
+            if (!File.Exists(filePath))
                 return false;
-            }
 
             localFileUrl = new Uri(filePath).AbsoluteUri;
             if (!_localResourceRewriteLogged)
@@ -490,17 +448,6 @@ namespace ProjectGame.Bootstrap
                 return _localAddressablesRoot;
 
             _localAddressablesRootResolved = true;
-            BenchmarkLaunchOptions benchmark = BenchmarkLaunchOptions.Current;
-            if (benchmark.Enabled && !string.IsNullOrWhiteSpace(benchmark.ContentRoot))
-            {
-                string configuredRoot = Path.GetFullPath(benchmark.ContentRoot);
-                if (!Directory.Exists(configuredRoot))
-                    throw new DirectoryNotFoundException(
-                        $"Benchmark Addressables 目录不存在：{configuredRoot}");
-                _localAddressablesRoot = configuredRoot;
-                return _localAddressablesRoot;
-            }
-
             string platformFolder = GetAddressablesPlatformFolder();
             if (string.IsNullOrEmpty(platformFolder))
                 return null;
@@ -513,19 +460,7 @@ namespace ProjectGame.Bootstrap
 
             foreach (string origin in origins)
             {
-                if (string.IsNullOrWhiteSpace(origin))
-                    continue;
-
-                DirectoryInfo directory;
-                try
-                {
-                    directory = new DirectoryInfo(origin);
-                }
-                catch (Exception)
-                {
-                    continue;
-                }
-
+                var directory = new DirectoryInfo(origin);
                 for (int depth = 0;
                      directory != null && depth < 7;
                      depth++, directory = directory.Parent)
@@ -537,7 +472,7 @@ namespace ProjectGame.Bootstrap
                     if (!Directory.Exists(candidate))
                         continue;
 
-                    _localAddressablesRoot = Path.GetFullPath(candidate);
+                    _localAddressablesRoot = candidate;
                     return _localAddressablesRoot;
                 }
             }
@@ -773,9 +708,7 @@ namespace ProjectGame.Bootstrap
             {
                 string assemblyName =
                     Path.GetFileNameWithoutExtension(asset.name);
-                if (!binaries.TryAdd(assemblyName, asset.bytes))
-                    throw new InvalidOperationException(
-                        $"存在重复的热更程序集资源：{assemblyName}");
+                binaries.Add(assemblyName, asset.bytes);
             }
 
             return binaries;
@@ -830,13 +763,6 @@ namespace ProjectGame.Bootstrap
                 BindingFlags.Static |
                 BindingFlags.Public |
                 BindingFlags.NonPublic);
-            if (initializeMethod == null)
-            {
-                throw new MissingMethodException(
-                    $"程序集 {assembly.GetName().Name} 包含 {helperTypeName}，" +
-                    $"但找不到 {initializeMethodName}。请重新编译 HybridCLR DLL。");
-            }
-
             initializeMethod.Invoke(null, null);
             Debug.Log(
                 $"[HybridCLR][NGO] 序列化注册完成：{assembly.GetName().Name}");
@@ -883,15 +809,8 @@ namespace ProjectGame.Bootstrap
             }
 #endif
 
-            if (entryType == null)
-                throw new InvalidOperationException(
-                    "找不到入口类：ProjectGame.HotFix.HotFixEntry");
-
-            MethodInfo startMethod = entryType.GetMethod("StartGame",BindingFlags.Public | BindingFlags.Static);
-            if (startMethod == null)
-                throw new MissingMethodException(entryType.FullName,"StartGame");
-
-            startMethod.Invoke(null, null);
+            entryType.GetMethod("StartGame", BindingFlags.Public | BindingFlags.Static)
+                .Invoke(null, null);
             SetStage("热更入口已调用，等待配表完成并进入 LobbyScene");
             WatchLobbySceneTimeoutAsync().Forget();
         }
@@ -985,8 +904,7 @@ namespace ProjectGame.Bootstrap
                 message = message.Substring(0, 220) + "...";
 
             _recentMessages.Add($"[{prefix}] {message}");
-            int maxMessages = Mathf.Max(4, maxVisibleMessages);
-            while (_recentMessages.Count > maxMessages)
+            while (_recentMessages.Count > maxVisibleMessages)
                 _recentMessages.RemoveAt(0);
 
             if (isImportant && _state != BootstrapState.Failed)

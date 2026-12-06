@@ -44,7 +44,7 @@ namespace ProjectGame.HotFix.UI.Lobby
         public LobbyScreenState CurrentState => _currentState;
 
         /// <summary>
-        /// 建立大厅 UI 单例并初始化 Presenter 与展位事件 
+        /// 建立大厅 UI 单例并初始化 Presenter 与展位事件
         /// </summary>
         private void Awake()
         {
@@ -67,7 +67,7 @@ namespace ProjectGame.HotFix.UI.Lobby
         }
 
         /// <summary>
-        /// 监听大厅通用返回键，并把请求交给当前 Presenter 处理 
+        /// 监听大厅通用返回键，并把请求交给当前 Presenter 处理
         /// </summary>
         private void Update()
         {
@@ -77,7 +77,7 @@ namespace ProjectGame.HotFix.UI.Lobby
         }
 
         /// <summary>
-        /// 销毁有效单例时解除展位事件并清空实例 
+        /// 销毁有效单例时解除展位事件并清空实例
         /// </summary>
         private void OnDestroy()
         {
@@ -90,15 +90,15 @@ namespace ProjectGame.HotFix.UI.Lobby
         }
 
         /// <summary>
-        /// 建立页面状态到 Presenter 的映射 
+        /// 建立页面状态到 Presenter 的映射
         /// </summary>
         private void InitializePresenters()
         {
             _presenterDict = new Dictionary<LobbyScreenState, BaseLobbyPresenter>(5);
 
-            foreach(var p in _presenters)
+            foreach (var p in _presenters)
             {
-                if(p.AssociatedState == LobbyScreenState.None)
+                if (p.AssociatedState == LobbyScreenState.None)
                 {
                     Debug.LogError($"[LobbyUIManager] 有面板未分配状态！物体名: {p.gameObject.name}");
                     continue;
@@ -128,7 +128,7 @@ namespace ProjectGame.HotFix.UI.Lobby
         }
 
         /// <summary>
-        /// 切换页面，并在返回 Overview 时延迟显示其 UI 
+        /// 切换页面，并在返回 Overview 时延迟显示其 UI
         /// </summary>
         public void ChangeScreen(LobbyScreenState newState)
         {
@@ -143,12 +143,12 @@ namespace ProjectGame.HotFix.UI.Lobby
 
             if (delayOverview)
             {
-                _delayedViewCoroutine = StartCoroutine(ShowViewAfterCameraBlend(presenter,LobbyScreenState.Overview,_overviewUiDelay));
+                _delayedViewCoroutine = StartCoroutine(ShowViewAfterCameraBlend(presenter, LobbyScreenState.Overview, _overviewUiDelay));
             }
         }
 
         /// <summary>
-        /// 切换 Presenter 状态，并允许调用方控制新页面是否立即显示 
+        /// 切换 Presenter 状态，并允许调用方控制新页面是否立即显示
         /// </summary>
         private void ChangeScreenInternal(LobbyScreenState newState, bool showViewImmediately)
         {
@@ -168,7 +168,7 @@ namespace ProjectGame.HotFix.UI.Lobby
         #region StandManager 事件绑定
 
         /// <summary>
-        /// 绑定展位点击、改名和空位事件 
+        /// 绑定展位点击、改名和空位事件
         /// </summary>
         private void BindStandManagerEvents()
         {
@@ -178,7 +178,7 @@ namespace ProjectGame.HotFix.UI.Lobby
         }
 
         /// <summary>
-        /// 解除展位点击、改名和空位事件 
+        /// 解除展位点击、改名和空位事件
         /// </summary>
         private void UnbindStandManagerEvents()
         {
@@ -244,13 +244,13 @@ namespace ProjectGame.HotFix.UI.Lobby
             presenter.SetVirtualCameraPose(cameraAnchor);
 
             ChangeScreenInternal(LobbyScreenState.ItemSelect, false);
-            _delayedViewCoroutine = StartCoroutine(ShowViewAfterCameraBlend(presenter,LobbyScreenState.ItemSelect,_itemSelectUiDelay));
+            _delayedViewCoroutine = StartCoroutine(ShowViewAfterCameraBlend(presenter, LobbyScreenState.ItemSelect, _itemSelectUiDelay));
         }
 
         /// <summary>
-        /// 等待最低延迟与 Cinemachine 运镜结束后显示目标页面 
+        /// 等待最低延迟与 Cinemachine 运镜结束后显示目标页面
         /// </summary>
-        private IEnumerator ShowViewAfterCameraBlend(BaseLobbyPresenter presenter,LobbyScreenState targetState,float minimumDelay)
+        private IEnumerator ShowViewAfterCameraBlend(BaseLobbyPresenter presenter, LobbyScreenState targetState, float minimumDelay)
         {
             yield return null;
 
@@ -279,14 +279,6 @@ namespace ProjectGame.HotFix.UI.Lobby
 
             StopCoroutine(_delayedViewCoroutine);
             _delayedViewCoroutine = null;
-        }
-
-        /// <summary>
-        /// 提交改名（确认时调用）
-        /// </summary>
-        public void SubmitNameEdit(string newName)
-        {
-            _overviewCoordinator.RequestPlayerNameChange(newName);
         }
 
         #endregion

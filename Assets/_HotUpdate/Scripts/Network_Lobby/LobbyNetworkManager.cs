@@ -15,7 +15,6 @@ using Unity.Collections;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 namespace ProjectGame.HotFix.Netcode
 {
@@ -34,8 +33,6 @@ namespace ProjectGame.HotFix.Netcode
         [SerializeField] private float _readyCountdownSeconds = 3f;
         [SerializeField, Min(1f)] private float _sessionPreparationTimeoutSeconds = 10f;
 
-        // 可选的联机策略；局域网直连没有外部策略时使用 UnityTransport。
-        private IMatchmakingStrategy _matchmakingStrategy;
         //房间是否可加入
         private bool _isRoomLocked = false;
         private bool _isStartingGame;
@@ -75,20 +72,13 @@ namespace ProjectGame.HotFix.Netcode
             InstanceChanged?.Invoke(this);
         }
 
-        /// <summary>绑定 NGO 连接审批、连接和断开事件 </summary>
-        private void Start()
-            => BindConnectionCallbacks();
-
         private void BindConnectionCallbacks()
         {
             if (_callbackManager != null) return;
             _callbackManager = NetworkManager.Singleton;
-            if (_callbackManager == null) throw new InvalidOperationException("会话种子创建前必须先创建 NetworkManager");
             _callbackManager.OnClientConnectedCallback += OnClientConnected;
             _callbackManager.OnClientDisconnectCallback += OnClientDisconnected;
             _connectionGate = _callbackManager.GetComponent<LobbyConnectionGate>();
-            if (_connectionGate == null)
-                throw new InvalidOperationException("NetworkBootstrap 缺少 LobbyConnectionGate");
         }
 
         public UniTask BindAsync(NetworkScopeStageContext context, CancellationToken cancellationToken)
@@ -239,21 +229,12 @@ namespace ProjectGame.HotFix.Netcode
                 return;
             }
 
-            //遍历找掉线人员
-            for (int i = 0; i < LobbyPlayers.Count; i++)
+            if (TryFindPlayerIndex(clientId, out int index))
             {
-                if (LobbyPlayers[i].ClientId == clientId)
-                {
-                    var droppedPlayer = LobbyPlayers[i];
-
-                    //把他的信息移到掉线字典去
-                    _disconnectedPlayers[droppedPlayer.PersistentPlayerId.ToString()] = droppedPlayer;
-
-                    //移除玩家名单，顺带触发UI更新事件
-                    LobbyPlayers.RemoveAt(i);
-                    Debug.Log($"[LobbyNetworkManager] 玩家掉线，已移出名单并存档: {droppedPlayer.PersistentPlayerId}");
-                    break;
-                }
+                LobbyPlayerState droppedPlayer = LobbyPlayers[index];
+                _disconnectedPlayers[droppedPlayer.PersistentPlayerId.ToString()] = droppedPlayer;
+                LobbyPlayers.RemoveAt(index);
+                Debug.Log($"[LobbyNetworkManager] 玩家掉线，已移出名单并存档: {droppedPlayer.PersistentPlayerId}");
             }
         }
         #endregion
@@ -318,21 +299,13 @@ namespace ProjectGame.HotFix.Netcode
         [ServerRpc(RequireOwnership = false)]
         public void ToggleReadyServerRpc(ServerRpcParams rpcParams = default)
         {
-            ulong senderId = rpcParams.Receive.SenderClientId;
-            for (int i = 0; i < LobbyPlayers.Count; i++)
-            {
-                if (LobbyPlayers[i].ClientId == senderId)
-                {
-                    LobbyPlayerState state = LobbyPlayers[i];
-                    state.IsReady = !state.IsReady;
+            if (!TryFindPlayerIndex(rpcParams.Receive.SenderClientId, out int index))
+                return;
 
-                    //重新赋值触发同步
-                    LobbyPlayers[i] = state;
-
-                    CheckAllReady();
-                    break;
-                }
-            }
+            LobbyPlayerState state = LobbyPlayers[index];
+            state.IsReady = !state.IsReady;
+            LobbyPlayers[index] = state;
+            CheckAllReady();
         }
         /// <summary>
         /// 客户端请求切换皮肤(角色模型)
@@ -341,18 +314,13 @@ namespace ProjectGame.HotFix.Netcode
         public void ChangeCharacterServerRpc(int newCharacterId, ServerRpcParams rpcParams = default)
         {
             ValidateCharacterId(newCharacterId);
-            ulong senderId = rpcParams.Receive.SenderClientId;
-            for (int i = 0; i < LobbyPlayers.Count; i++)
-            {
-                if (LobbyPlayers[i].ClientId == senderId)
-                {
-                    var state = LobbyPlayers[i];
-                    if (state.IsReady) return;
-                    state.CharacterId = newCharacterId;
-                    LobbyPlayers[i] = state;
-                    break;
-                }
-            }
+            if (!TryFindPlayerIndex(rpcParams.Receive.SenderClientId, out int index))
+                return;
+
+            LobbyPlayerState state = LobbyPlayers[index];
+            if (state.IsReady) return;
+            state.CharacterId = newCharacterId;
+            LobbyPlayers[index] = state;
         }
 
         /// <summary>
@@ -362,18 +330,13 @@ namespace ProjectGame.HotFix.Netcode
         public void ChangeWeaponServerRpc(int newWeaponId, ServerRpcParams rpcParams = default)
         {
             ValidateWeaponId(newWeaponId);
-            ulong senderId = rpcParams.Receive.SenderClientId;
-            for (int i = 0; i < LobbyPlayers.Count; i++)
-            {
-                if (LobbyPlayers[i].ClientId == senderId)
-                {
-                    var state = LobbyPlayers[i];
-                    if (state.IsReady) return;
-                    state.WeaponId = newWeaponId;
-                    LobbyPlayers[i] = state;
-                    break;
-                }
-            }
+            if (!TryFindPlayerIndex(rpcParams.Receive.SenderClientId, out int index))
+                return;
+
+            LobbyPlayerState state = LobbyPlayers[index];
+            if (state.IsReady) return;
+            state.WeaponId = newWeaponId;
+            LobbyPlayers[index] = state;
         }
 
         /// <summary>
@@ -383,18 +346,13 @@ namespace ProjectGame.HotFix.Netcode
         public void ChangeItemServerRpc(int newItemId, ServerRpcParams rpcParams = default)
         {
             ValidateItemId(newItemId);
-            ulong senderId = rpcParams.Receive.SenderClientId;
-            for (int i = 0; i < LobbyPlayers.Count; i++)
-            {
-                if (LobbyPlayers[i].ClientId == senderId)
-                {
-                    var state = LobbyPlayers[i];
-                    if (state.IsReady) return;
-                    state.ItemId = newItemId;
-                    LobbyPlayers[i] = state;
-                    break;
-                }
-            }
+            if (!TryFindPlayerIndex(rpcParams.Receive.SenderClientId, out int index))
+                return;
+
+            LobbyPlayerState state = LobbyPlayers[index];
+            if (state.IsReady) return;
+            state.ItemId = newItemId;
+            LobbyPlayers[index] = state;
         }
 
         /// <summary>
@@ -403,23 +361,17 @@ namespace ProjectGame.HotFix.Netcode
         [ServerRpc(RequireOwnership = false)]
         public void RemovePlayerServerRpc(ulong targetClientId, ServerRpcParams rpcParams = default)
         {
-            if (!IsServer) return;
-            ulong senderId = rpcParams.Receive.SenderClientId;
             // 仅Host可踢人
-            if (senderId != NetworkManager.Singleton.LocalClientId) return;
+            if (rpcParams.Receive.SenderClientId != NetworkManager.Singleton.LocalClientId) return;
 
-            for (int i = 0; i < LobbyPlayers.Count; i++)
+            if (TryFindPlayerIndex(targetClientId, out int index))
             {
-                if (LobbyPlayers[i].ClientId == targetClientId)
-                {
-                    var removed = LobbyPlayers[i];
-                    _disconnectedPlayers[removed.PersistentPlayerId.ToString()] = removed;
-                    _profileSubmittedClientIds.Remove(targetClientId);
-                    _sessionPreparedClientIds.Remove(targetClientId);
-                    LobbyPlayers.RemoveAt(i);
-                    Debug.Log($"[LobbyNetworkManager] Host移除了玩家 {targetClientId}");
-                    break;
-                }
+                LobbyPlayerState removed = LobbyPlayers[index];
+                _disconnectedPlayers[removed.PersistentPlayerId.ToString()] = removed;
+                _profileSubmittedClientIds.Remove(targetClientId);
+                _sessionPreparedClientIds.Remove(targetClientId);
+                LobbyPlayers.RemoveAt(index);
+                Debug.Log($"[LobbyNetworkManager] Host移除了玩家 {targetClientId}");
             }
 
             // 断开该客户端的连接
@@ -431,9 +383,7 @@ namespace ProjectGame.HotFix.Netcode
         /// </summary>
         private void CheckAllReady()
         {
-            if (!IsServer) 
-                return;
-            if (LobbyPlayers.Count == 0) 
+            if (LobbyPlayers.Count == 0)
                 return;
 
             bool allReady = true;
@@ -493,20 +443,9 @@ namespace ProjectGame.HotFix.Netcode
 
         private void StartGameFlow(GameSessionMode mode)
         {
-            if (!IsServer)
-            {
-                return;
-            }
-
             if (_isStartingGame)
             {
                 Debug.LogWarning("[LobbyNetworkManager] 已经在进入游戏流程中，忽略重复调用 ");
-                return;
-            }
-
-            if (GameSceneFlowController.Instance == null)
-            {
-                Debug.LogError("[LobbyNetworkManager] GameSceneFlowController 未绑定，无法进入游戏 ");
                 return;
             }
 
@@ -570,16 +509,7 @@ namespace ProjectGame.HotFix.Netcode
             return true;
         }
 
-        private bool ContainsLobbyPlayer(ulong clientId)
-        {
-            for (int i = 0; i < LobbyPlayers.Count; i++)
-            {
-                if (LobbyPlayers[i].ClientId == clientId)
-                    return true;
-            }
-
-            return false;
-        }
+        private bool ContainsLobbyPlayer(ulong clientId) => TryFindPlayerIndex(clientId, out _);
 
         private LobbyPlayerState[] BuildLobbySnapshot()
         {
@@ -752,37 +682,8 @@ namespace ProjectGame.HotFix.Netcode
                 return;
             }
 
-            var parameters = new MatchmakingParams
-            {
-                IpAddress = "127.0.0.1",
-                Port = 7777,
-                MaxPlayers = 1
-            };
-
-            bool success;
-            if (_matchmakingStrategy != null)
-            {
-                success = await _matchmakingStrategy.StartHostAsync(parameters);
-            }
-            else
-            {
-                UnityTransport transport =
-                    NetworkManager.Singleton.GetComponent<UnityTransport>();
-                if (transport == null)
-                {
-                    Debug.LogError(
-                        "[LobbyNetworkManager] 找不到 UnityTransport，无法启动单人 Host");
-                    OnSinglePlayerHostStarted(false);
-                    return;
-                }
-
-                transport.SetConnectionData(
-                    "127.0.0.1",
-                    parameters.Port,
-                    "0.0.0.0");
-                success = NetworkManager.Singleton.StartHost();
-            }
-
+            NetworkManager.Singleton.GetComponent<UnityTransport>().SetConnectionData("127.0.0.1", 7777, "0.0.0.0");
+            bool success = NetworkManager.Singleton.StartHost();
             if (success) await NetworkSessionBootstrap.Instance.WaitForLobbyReadyAsync(this.GetCancellationTokenOnDestroy());
             OnSinglePlayerHostStarted(success);
         }
@@ -801,12 +702,6 @@ namespace ProjectGame.HotFix.Netcode
             StartGameFlow(GameSessionMode.SinglePlayer);
         }
         #endregion
-
-        /// <summary>注入大厅使用的匹配策略 </summary>
-        public void SetMatchmakingStrategy(IMatchmakingStrategy strategy)
-        {
-            _matchmakingStrategy = strategy;
-        }
 
         /// <summary>使用有效配置和最低空闲展位创建服务器默认玩家数据 </summary>
         private LobbyPlayerState CreateDefaultPlayerState(
@@ -853,14 +748,23 @@ namespace ProjectGame.HotFix.Netcode
 
         /// <summary>通过 ClientId 查找权威玩家列表索引 </summary>
         private int FindPlayerIndex(ulong clientId)
+            => TryFindPlayerIndex(clientId, out int index)
+                ? index
+                : throw new InvalidOperationException($"大厅名单中不存在 ClientId={clientId}");
+
+        private bool TryFindPlayerIndex(ulong clientId, out int index)
         {
             for (int i = 0; i < LobbyPlayers.Count; i++)
             {
                 if (LobbyPlayers[i].ClientId == clientId)
-                    return i;
+                {
+                    index = i;
+                    return true;
+                }
             }
 
-            throw new InvalidOperationException($"大厅名单中不存在 ClientId={clientId}");
+            index = -1;
+            return false;
         }
 
         /// <summary>校验玩家名字可用于网络同步 </summary>

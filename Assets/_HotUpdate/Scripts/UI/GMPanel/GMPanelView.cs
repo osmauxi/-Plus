@@ -37,17 +37,15 @@ namespace ProjectGame.HotFix.Core.DebugTools
 
         public void ClearCategories()
         {
-            foreach (var go in _categoryGos) 
-                if (go != null) 
-                    Destroy(go);
+            foreach (var go in _categoryGos)
+                Destroy(go);
             _categoryGos.Clear();
         }
 
         public void ClearCommands()
         {
-            foreach (var go in _commandGos) 
-                if (go != null) 
-                    Destroy(go);
+            foreach (var go in _commandGos)
+                Destroy(go);
             _commandGos.Clear();
         }
 
@@ -55,30 +53,20 @@ namespace ProjectGame.HotFix.Core.DebugTools
         /// 生成一个分类按钮，并绑定点击委托
         /// </summary>
         public void CreateCategoryButton(string text, Action onClick)
-        {
-            GameObject go = Instantiate(_categoryButtonPrefab, _categoryContainer);
-            _categoryGos.Add(go);
-
-            Text txt = go.GetComponentInChildren<Text>();
-            if (txt != null) txt.text = text;
-
-            Button btn = go.GetComponent<Button>();
-            if (btn != null) btn.onClick.AddListener(() => onClick?.Invoke());
-        }
+            => CreateButton(_categoryButtonPrefab, _categoryContainer, _categoryGos, text, onClick);
 
         /// <summary>
         /// 生成一个指令按钮，并绑定点击委托
         /// </summary>
         public void CreateCommandButton(string text, Action onClick)
+            => CreateButton(_commandButtonPrefab, _commandContainer, _commandGos, text, onClick);
+
+        private static void CreateButton(GameObject prefab, Transform container, List<GameObject> list, string text, Action onClick)
         {
-            GameObject go = Instantiate(_commandButtonPrefab, _commandContainer);
-            _commandGos.Add(go);
-
-            Text txt = go.GetComponentInChildren<Text>();
-            if (txt != null) txt.text = text;
-
-            Button btn = go.GetComponent<Button>();
-            if (btn != null) btn.onClick.AddListener(() => onClick?.Invoke());
+            GameObject go = Instantiate(prefab, container);
+            list.Add(go);
+            go.GetComponentInChildren<Text>().text = text;
+            go.GetComponent<Button>().onClick.AddListener(() => onClick?.Invoke());
         }
     }
 }

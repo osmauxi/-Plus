@@ -11,13 +11,6 @@ namespace ProjectGame.HotFix.Gameplay.Map.Flow
             int count, float minimumSpacing, System.Random random, List<Vector3> destination,
             int attemptsPerPoint)
         {
-            if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));
-            if (worldRadius < 0f || !float.IsFinite(worldRadius)) throw new ArgumentOutOfRangeException(nameof(worldRadius));
-            if (minimumSpacing < 0f || !float.IsFinite(minimumSpacing)) throw new ArgumentOutOfRangeException(nameof(minimumSpacing));
-            if (random == null) throw new ArgumentNullException(nameof(random));
-            if (destination == null) throw new ArgumentNullException(nameof(destination));
-            if (attemptsPerPoint < 1) throw new ArgumentOutOfRangeException(nameof(attemptsPerPoint));
-
             destination.Clear();
             Vector3 center = region.Space.InverseTransformPoint(worldCenter);
             Vector3 half = region.LocalSize * 0.5f;

@@ -100,8 +100,7 @@ namespace ProjectGame.HotFix.Benchmarking
                 if (options.Role == BenchmarkProcessRole.Host)
                 {
                     await WaitUntilAsync(
-                        () => LobbyNetworkManager.Instance != null &&
-                              LobbyNetworkManager.Instance.AllPlayerProfilesSubmitted,
+                        () => LobbyNetworkManager.Instance.AllPlayerProfilesSubmitted,
                         "等待双端 Profile",
                         options,
                         cancellationToken);
@@ -126,9 +125,7 @@ namespace ProjectGame.HotFix.Benchmarking
                     options,
                     cancellationToken);
 
-                PlayerRuntime localPlayer = PlayerManager.Instance?.LocalPlayer;
-                if (localPlayer == null)
-                    throw new InvalidOperationException("找不到本地 PlayerRuntime。");
+                PlayerRuntime localPlayer = PlayerManager.Instance.LocalPlayer;
 
                 if (options.WeaponStress)
                 {

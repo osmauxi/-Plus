@@ -127,54 +127,37 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
             float movementTurnSpeed,
             float aimMovementWeight)
         {
-            _maxAimOffset = Mathf.Max(0f, maxAimOffset);
-            _aimDeadZone = Mathf.Max(0f, aimDeadZone);
+            _maxAimOffset = maxAimOffset;
+            _aimDeadZone = aimDeadZone;
             _fullAimDistance = Mathf.Max(_aimDeadZone + 0.01f, fullAimDistance);
-            _aimSmoothTime = Mathf.Max(0f, aimSmoothTime);
-            _aimReturnSmoothTime = Mathf.Max(0f, aimReturnSmoothTime);
+            _aimSmoothTime = aimSmoothTime;
+            _aimReturnSmoothTime = aimReturnSmoothTime;
 
-            _maxMovementOffset = Mathf.Max(0f, maxMovementOffset);
-            _movementDeadZoneSpeed = Mathf.Max(0f, movementDeadZoneSpeed);
+            _maxMovementOffset = maxMovementOffset;
+            _movementDeadZoneSpeed = movementDeadZoneSpeed;
             _fullMovementSpeed = Mathf.Max(_movementDeadZoneSpeed + 0.01f, fullMovementSpeed);
-            _movementSmoothTime = Mathf.Max(0f, movementSmoothTime);
-            _movementReturnSmoothTime = Mathf.Max(0f, movementReturnSmoothTime);
-            _movementReverseDotThreshold = Mathf.Clamp(movementReverseDotThreshold, -1f, 0f);
-            _movementReverseRecenterSmoothTime = Mathf.Max(0f, movementReverseRecenterSmoothTime);
-            _reverseAccelerationSuppressionTime = Mathf.Max(0f, reverseAccelerationSuppressionTime);
+            _movementSmoothTime = movementSmoothTime;
+            _movementReturnSmoothTime = movementReturnSmoothTime;
+            _movementReverseDotThreshold = movementReverseDotThreshold;
+            _movementReverseRecenterSmoothTime = movementReverseRecenterSmoothTime;
+            _reverseAccelerationSuppressionTime = reverseAccelerationSuppressionTime;
 
-            _velocitySmoothTime = Mathf.Max(0f, velocitySmoothTime);
+            _velocitySmoothTime = velocitySmoothTime;
 
-            _maxAccelerationOffset = Mathf.Max(0f, maxAccelerationOffset);
-            _accelerationDeadZone = Mathf.Max(0f, accelerationDeadZone);
+            _maxAccelerationOffset = maxAccelerationOffset;
+            _accelerationDeadZone = accelerationDeadZone;
             _fullAcceleration = Mathf.Max(_accelerationDeadZone + 0.01f, fullAcceleration);
-            _accelerationSmoothTime = Mathf.Max(0f, accelerationSmoothTime);
-            _accelerationReturnSmoothTime = Mathf.Max(0f, accelerationReturnSmoothTime);
+            _accelerationSmoothTime = accelerationSmoothTime;
+            _accelerationReturnSmoothTime = accelerationReturnSmoothTime;
 
-            _movementTurnSpeed = Mathf.Max(0f, movementTurnSpeed);
-            _aimMovementWeight = Mathf.Clamp01(aimMovementWeight);
+            _movementTurnSpeed = movementTurnSpeed;
+            _aimMovementWeight = aimMovementWeight;
 
             _aimActive = false;
 
             _targetAimOffset = Vector3.zero;
             _currentAimOffset = Vector3.zero;
             _aimOffsetVelocity = Vector3.zero;
-
-            _targetMovementDirection = Vector3.zero;
-            _currentMovementDirection = Vector3.zero;
-
-            _targetMovementMagnitude = 0f;
-            _currentMovementMagnitude = 0f;
-            _movementMagnitudeVelocity = 0f;
-
-            _isMovementReversing = false;
-            _hasCenteredDuringReverse = false;
-            _pendingMovementDirection = Vector3.zero;
-            _pendingMovementMagnitude = 0f;
-            _reverseAccelerationSuppressionRemaining = 0f;
-
-            _targetAccelerationOffset = Vector3.zero;
-            _currentAccelerationOffset = Vector3.zero;
-            _accelerationOffsetVelocity = Vector3.zero;
 
             ResetMovementTracking();
         }

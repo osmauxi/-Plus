@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -31,12 +30,6 @@ namespace ProjectGame.HotFix.Gameplay.Map.View
             Dictionary<int, Config_RoomTemplate> table =
                 ConfigManager.Instance.GetTable<Config_RoomTemplate>();
 
-            if (table == null)
-                throw new InvalidOperationException("未加载 RoomTemplate 配置表 ");
-
-            if (table.Count == 0)
-                throw new InvalidOperationException("RoomTemplate 配置表没有任何房间模板 ");
-
             _templates.Clear();
             _templatesById.Clear();
 
@@ -52,15 +45,6 @@ namespace ProjectGame.HotFix.Gameplay.Map.View
                     int templateId = templateIds[index];
                     Config_RoomTemplate row = table[templateId];
 
-                    if (row == null)
-                        throw new InvalidOperationException($"RoomTemplate 配置为空，TemplateId={templateId}");
-
-                    if (row.TemplateId != templateId)
-                    {
-                        throw new InvalidOperationException(
-                            $"RoomTemplate 配置主键不一致：DictionaryKey={templateId}，TemplateId={row.TemplateId}");
-                    }
-
                     var template = new RoomTemplateConfig(
                         row.TemplateId,
                         (RoomType)row.RoomType,
@@ -72,11 +56,7 @@ namespace ProjectGame.HotFix.Gameplay.Map.View
                         row.Priority,
                         row.Weight);
 
-                    template.Validate();
-
-                    if (!_templatesById.TryAdd(template.TemplateId, template))
-                        throw new InvalidOperationException($"房间 TemplateId 重复：{template.TemplateId}");
-
+                    _templatesById.Add(template.TemplateId, template);
                     _templates.Add(template);
                 }
 
@@ -98,13 +78,7 @@ namespace ProjectGame.HotFix.Gameplay.Map.View
             return _templatesById.TryGetValue(templateId, out template);
         }
 
-        public RoomTemplateConfig GetTemplate(int templateId)
-        {
-            if (!_templatesById.TryGetValue(templateId, out RoomTemplateConfig template))
-                throw new KeyNotFoundException($"找不到房间模板：{templateId}");
-
-            return template;
-        }
+        public RoomTemplateConfig GetTemplate(int templateId) => _templatesById[templateId];
 
         public UniTask ShutdownAsync(CancellationToken cancellationToken)
         {

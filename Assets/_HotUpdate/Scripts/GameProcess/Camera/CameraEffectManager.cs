@@ -96,7 +96,6 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
         private uint _lastHitSequence;
         private bool _wasAiming;
         private bool _wasDead;
-        private bool _hasLocalPlayerBaseline;
 
         /// <summary>当前服务是否已完成引用解析、配置索引和事件订阅 </summary>
         public bool IsInitialized { get; private set; }
@@ -146,12 +145,6 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
 
             if (_localPlayerSyncController == null)
                 return;
-
-            if (!_hasLocalPlayerBaseline)
-            {
-                CaptureLocalPlayerBaseline();
-                return;
-            }
 
             ConsumeLocalPlayerCameraEvents();
         }
@@ -243,7 +236,6 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
             _lastHitSequence = action.HitSequence;
             _wasDead = control.IsDead;
             _wasAiming = control.IsAiming && !_wasDead;
-            _hasLocalPlayerBaseline = true;
 
             if (_wasAiming)
                 CameraEffects.Set(CameraEffectId.Aim, true);
@@ -251,7 +243,7 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
 
         private void ReleaseLocalPlayerEffects()
         {
-            if (_hasLocalPlayerBaseline && _wasAiming)
+            if (_wasAiming)
                 CameraEffects.Set(CameraEffectId.Aim, false);
 
             _localPlayerSyncController = null;
@@ -259,7 +251,6 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
             _lastHitSequence = 0;
             _wasAiming = false;
             _wasDead = false;
-            _hasLocalPlayerBaseline = false;
         }
 
         #endregion
@@ -278,7 +269,7 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
 
             if (effect.EnableZoom)
             {
-                _cameraController.PlayCameraZoomKick(effect.ZoomOffset * intensity,effect.ZoomInSmoothTime,effect.ZoomOutSmoothTime);
+                _cameraController.PlayCameraZoomKick(effect.ZoomOffset * intensity, effect.ZoomInSmoothTime, effect.ZoomOutSmoothTime);
             }
 
             if (effect.EnableFov)
@@ -324,45 +315,28 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
             }
         }
 
-        private void PlayShake(EffectDefinition effect,CameraEffectPlayRequestedEvent eventData,float intensity)
+        private void PlayShake(EffectDefinition effect, CameraEffectPlayRequestedEvent eventData, float intensity)
         {
-            if (_impulseSource == null)
-                return;
+            float amplitude = effect.ShakeAmplitude * intensity;
 
-            float amplitude =
-                effect.ShakeAmplitude *
-                intensity;
-
-            if (effect.ShakeDirectionMode ==
-                CameraShakeDirectionMode.Random)
+            if (effect.ShakeDirectionMode == CameraShakeDirectionMode.Random)
             {
-                _impulseSource.GenerateImpulseWithForce(
-                    amplitude);
-
+                _impulseSource.GenerateImpulseWithForce(amplitude);
                 return;
             }
 
-            Vector3 direction =
-                ResolveShakeDirection(
-                    effect,
-                    eventData);
+            Vector3 direction = ResolveShakeDirection(effect, eventData);
 
             // DirectionWeight 可以控制“明确方向”与普通震屏之间的占比。
-            direction *=
-                amplitude *
-                effect.DirectionWeight;
+            direction *= amplitude * effect.DirectionWeight;
 
-            _impulseSource.GenerateImpulseWithVelocity(
-                direction);
+            _impulseSource.GenerateImpulseWithVelocity(direction);
         }
 
-        private Vector3 ResolveShakeDirection(EffectDefinition effect,CameraEffectPlayRequestedEvent eventData)
+        private Vector3 ResolveShakeDirection(EffectDefinition effect, CameraEffectPlayRequestedEvent eventData)
         {
-            if (effect.ShakeDirectionMode == CameraShakeDirectionMode.Random ||
-                !eventData.HasDirection)
-            {
+            if (!eventData.HasDirection)
                 return Random.insideUnitSphere.normalized;
-            }
 
             Vector3 worldDirection = eventData.Direction;
             worldDirection.y = 0f;
@@ -385,18 +359,13 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
 
             if (effect.RandomWeight > 0f)
             {
-                Vector3 random =
-                    Random.insideUnitSphere.normalized;
-
-                localDirection =
-                    Vector3.Lerp(
-                        localDirection,
-                        random,
-                        effect.RandomWeight).normalized;
+                Vector3 random = Random.insideUnitSphere.normalized;
+                localDirection = Vector3.Lerp(localDirection, random, effect.RandomWeight).normalized;
             }
 
             return localDirection;
         }
+
         private void ClearPersistentEffects()
         {
             if (_cameraController == null)
@@ -433,9 +402,6 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
             if (_cameraController == null)
                 _cameraController = GetComponent<PlayerCameraController>();
 
-            if (_cameraController == null)
-                throw new InvalidOperationException($"{nameof(CameraEffectManager)} 找不到 {nameof(PlayerCameraController)} ");
-
             if (_impulseSource == null)
                 _impulseSource = GetComponent<CinemachineImpulseSource>();
 
@@ -446,9 +412,6 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
         private void BuildLookup()
         {
             _effectLookup.Clear();
-
-            if (_effects == null)
-                return;
 
             for (int i = 0; i < _effects.Count; i++)
             {

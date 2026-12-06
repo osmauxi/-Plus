@@ -233,7 +233,7 @@ namespace ProjectGame.Bootstrap
 
             for (int index = 0; index < args.Length; index++)
             {
-                string argument = args[index] ?? string.Empty;
+                string argument = args[index];
                 if (string.Equals(argument, "-benchmark", StringComparison.OrdinalIgnoreCase))
                 {
                     enabled = true;
@@ -264,40 +264,34 @@ namespace ProjectGame.Bootstrap
             if (!enabled)
                 return options;
 
-            string role = Require(values, "benchmark-role");
-            options.Role = role.Equals("host", StringComparison.OrdinalIgnoreCase)
-                ? BenchmarkProcessRole.Host
-                : role.Equals("client", StringComparison.OrdinalIgnoreCase)
-                    ? BenchmarkProcessRole.Client
-                    : throw new ArgumentException($"无效 benchmark role：{role}");
-
-            string focusRole = Require(values, "benchmark-focus");
-            options.FocusRole = focusRole.Equals("host", StringComparison.OrdinalIgnoreCase)
-                ? BenchmarkProcessRole.Host
-                : focusRole.Equals("client", StringComparison.OrdinalIgnoreCase)
-                    ? BenchmarkProcessRole.Client
-                    : throw new ArgumentException($"无效 benchmark focus：{focusRole}");
+            options.Role = (BenchmarkProcessRole)Enum.Parse(
+                typeof(BenchmarkProcessRole),
+                Require(values, "benchmark-role"),
+                ignoreCase: true);
+            options.FocusRole = (BenchmarkProcessRole)Enum.Parse(
+                typeof(BenchmarkProcessRole),
+                Require(values, "benchmark-focus"),
+                ignoreCase: true);
 
             options.RunId = Require(values, "benchmark-run-id");
-            options.MonsterCount = ReadInt(values, "benchmark-monsters", options.MonsterCount, 1, 100000);
-            options.RandomSeed = ReadInt(values, "benchmark-seed", options.RandomSeed, int.MinValue, int.MaxValue);
-            options.RepeatIndex = ReadInt(values, "benchmark-repeat", options.RepeatIndex, 1, 999);
-            options.WarmupSeconds = ReadFloat(values, "benchmark-warmup", options.WarmupSeconds, 0f, 3600f);
-            options.CaptureSeconds = ReadFloat(values, "benchmark-duration", options.CaptureSeconds, 1f, 3600f);
-            options.StageTimeoutSeconds = ReadFloat(values, "benchmark-timeout", options.StageTimeoutSeconds, 10f, 3600f);
-            options.MonsterSpawnArea = ReadSpawnArea(values);
-            options.CaptureProfiler = ReadInt(values, "benchmark-profiler", 0, 0, 1) == 1;
-            options.WeaponStress = ReadInt(values, "benchmark-weapon-stress", 0, 0, 1) == 1;
+            options.MonsterCount = ReadInt(values, "benchmark-monsters", options.MonsterCount);
+            options.RandomSeed = ReadInt(values, "benchmark-seed", options.RandomSeed);
+            options.RepeatIndex = ReadInt(values, "benchmark-repeat", options.RepeatIndex);
+            options.WarmupSeconds = ReadFloat(values, "benchmark-warmup", options.WarmupSeconds);
+            options.CaptureSeconds = ReadFloat(values, "benchmark-duration", options.CaptureSeconds);
+            options.StageTimeoutSeconds = ReadFloat(values, "benchmark-timeout", options.StageTimeoutSeconds);
+            string spawnArea = Read(values, "benchmark-spawn-area", "automatic").Trim().Replace("-", string.Empty);
+            options.MonsterSpawnArea = (BenchmarkMonsterSpawnArea)Enum.Parse(
+                typeof(BenchmarkMonsterSpawnArea),
+                spawnArea,
+                ignoreCase: true);
+            options.CaptureProfiler = ReadInt(values, "benchmark-profiler", 0) == 1;
+            options.WeaponStress = ReadInt(values, "benchmark-weapon-stress", 0) == 1;
             options.HostAddress = Read(values, "benchmark-host", options.HostAddress).Trim();
-            options.GamePort = checked((ushort)ReadInt(
-                values,
-                "benchmark-port",
-                options.GamePort,
-                1,
-                ushort.MaxValue));
+            options.GamePort = (ushort)ReadInt(values, "benchmark-port", options.GamePort);
 
             string defaultRoot = Path.Combine(
-                Directory.GetParent(Application.dataPath)?.FullName ?? Directory.GetCurrentDirectory(),
+                Directory.GetParent(Application.dataPath).FullName,
                 "BenchmarkResults");
             options.ResultRoot = Path.GetFullPath(Read(values, "benchmark-result-root", defaultRoot));
 
@@ -308,22 +302,6 @@ namespace ProjectGame.Bootstrap
 
             Directory.CreateDirectory(options.RoleResultDirectory);
             return options;
-        }
-
-        private static BenchmarkMonsterSpawnArea ReadSpawnArea(
-            IReadOnlyDictionary<string, string> values)
-        {
-            string raw = Read(values, "benchmark-spawn-area", "automatic")
-                .Trim()
-                .ToLowerInvariant();
-            return raw switch
-            {
-                "automatic" => BenchmarkMonsterSpawnArea.Automatic,
-                "ring" => BenchmarkMonsterSpawnArea.Ring,
-                "disc" => BenchmarkMonsterSpawnArea.Disc,
-                "whole-room" => BenchmarkMonsterSpawnArea.WholeRoom,
-                _ => throw new ArgumentException($"无效 benchmark spawn area：{raw}"),
-            };
         }
 
         private static string Require(IReadOnlyDictionary<string, string> values, string key)
@@ -343,33 +321,23 @@ namespace ProjectGame.Bootstrap
         private static int ReadInt(
             IReadOnlyDictionary<string, string> values,
             string key,
-            int fallback,
-            int minimum,
-            int maximum)
+            int fallback)
         {
             string raw = Read(values, key, string.Empty);
-            if (string.IsNullOrWhiteSpace(raw))
-                return fallback;
-            if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ||
-                value < minimum || value > maximum)
-                throw new ArgumentOutOfRangeException(key, raw, $"范围必须是 {minimum}..{maximum}");
-            return value;
+            return string.IsNullOrWhiteSpace(raw)
+                ? fallback
+                : int.Parse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture);
         }
 
         private static float ReadFloat(
             IReadOnlyDictionary<string, string> values,
             string key,
-            float fallback,
-            float minimum,
-            float maximum)
+            float fallback)
         {
             string raw = Read(values, key, string.Empty);
-            if (string.IsNullOrWhiteSpace(raw))
-                return fallback;
-            if (!float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out float value) ||
-                float.IsNaN(value) || float.IsInfinity(value) || value < minimum || value > maximum)
-                throw new ArgumentOutOfRangeException(key, raw, $"范围必须是 {minimum}..{maximum}");
-            return value;
+            return string.IsNullOrWhiteSpace(raw)
+                ? fallback
+                : float.Parse(raw, NumberStyles.Float, CultureInfo.InvariantCulture);
         }
     }
 }

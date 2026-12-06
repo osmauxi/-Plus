@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using Unity.Netcode;
 
@@ -32,14 +31,10 @@ namespace ProjectGame.HotFix.Gameplay.Network
 
         public GameplayNetworkRuntime(NetworkManager networkManager, NetworkSimulationConfig config)
         {
-            Config = config ?? throw new ArgumentNullException(nameof(config));
-            Config.Validate();
-
+            Config = config;
             Stats = new NetworkTransportStats();
             Clock = new NetworkSimulationClock(Config.TickRate);
-            Transport = new NetworkMessageTransport(
-                networkManager ?? throw new ArgumentNullException(nameof(networkManager)),
-                Stats);
+            Transport = new NetworkMessageTransport(networkManager, Stats);
         }
 
         public void Initialize(uint startingTick, uint? startingServerTick = null)
@@ -47,7 +42,6 @@ namespace ProjectGame.HotFix.Gameplay.Network
             if (IsInitialized)
                 return;
 
-            Config.Validate();
             Clock.ResetSession(startingTick, startingServerTick);
             Transport.Initialize();
             IsInitialized = true;

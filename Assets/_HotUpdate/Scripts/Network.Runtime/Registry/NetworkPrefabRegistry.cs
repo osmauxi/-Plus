@@ -1,6 +1,5 @@
 ﻿using Cysharp.Threading.Tasks;
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Threading;
 using Unity.Netcode;
@@ -21,16 +20,11 @@ namespace ProjectGame.HotFix.Network.Runtime
         //运行时状态，包含Addressables加载Handle、Prefab引用、是否已注册进NGO等
         private readonly Dictionary<NetworkPrefabId, NetworkPrefabRuntimeState> _states = new Dictionary<NetworkPrefabId, NetworkPrefabRuntimeState>();
         private readonly Dictionary<NetworkPrefabId, PersistentSeedHandler> _seeds = new();
-      
+
         public NetworkPrefabRegistry(NetworkPrefabCatalog catalog, NetworkManager networkManager)
         {
-            _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
-            _networkManager = networkManager ?? throw new ArgumentNullException(nameof(networkManager));
-
-            _catalog.ValidateOrThrow();
-
-            if (_networkManager.NetworkConfig.ForceSamePrefabs)
-                throw new InvalidOperationException("动态NetworkPrefab管线要求NetworkConfig.ForceSamePrefabs = false");
+            _catalog = catalog;
+            _networkManager = networkManager;
 
             foreach (NetworkPrefabEntry entry in _catalog.Entries)
                 _states.Add(entry.Id, new NetworkPrefabRuntimeState(entry));
@@ -42,7 +36,7 @@ namespace ProjectGame.HotFix.Network.Runtime
         /// </summary>
         public async UniTask<GameObject> PrepareAsync(NetworkPrefabId id, CancellationToken cancellationToken)
         {
-            NetworkPrefabRuntimeState state = GetState(id);
+            NetworkPrefabRuntimeState state = _states[id];
             if (state.IsRegistered)
                 return state.Prefab;
 
@@ -50,20 +44,15 @@ namespace ProjectGame.HotFix.Network.Runtime
                 throw new InvalidOperationException($"NetworkPrefab {id} 正处于未完成的加载状态，禁止重复 Prepare");
 
             AsyncOperationHandle<GameObject> handle = state.Entry.Prefab.LoadAssetAsync<GameObject>();
-
             state.Handle = handle;
 
             try
             {
-                //等待加载完成，期间允许取消
                 await WaitForCompletionAsync(handle, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-
                 if (handle.Status != AsyncOperationStatus.Succeeded || handle.Result == null)
                     throw handle.OperationException ?? new InvalidOperationException($"Addressables 加载 NetworkPrefab 失败：{id}");
 
                 GameObject prefab = handle.Result;
-                ValidateNetworkPrefab(id, prefab);
                 //注册进NGO的NetwrokPrefabList中，NGO在同步时能获取此网络对象的信息
                 _networkManager.AddNetworkPrefab(prefab);
 
@@ -85,21 +74,28 @@ namespace ProjectGame.HotFix.Network.Runtime
                 throw;
             }
         }
+
+        private static async UniTask WaitForCompletionAsync(
+            AsyncOperationHandle<GameObject> handle,
+            CancellationToken cancellationToken)
+        {
+            while (!handle.IsDone)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await UniTask.Yield(PlayerLoopTiming.Update, cancellationToken);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
         /// <summary>
         /// 获取已经完成 Prepare 的 NetworkPrefab。
         /// </summary>
-        public GameObject GetPrefab(NetworkPrefabId id)
-        {
-            NetworkPrefabRuntimeState state = GetState(id);
-            if (!state.IsRegistered || state.Prefab == null)
-                throw new InvalidOperationException($"NetworkPrefab 尚未准备完成：{id}");
-
-            return state.Prefab;
-        }
+        public GameObject GetPrefab(NetworkPrefabId id) => _states[id].Prefab;
 
         public bool IsPrepared(NetworkPrefabId id)
         {
-            NetworkPrefabRuntimeState state = GetState(id);
+            NetworkPrefabRuntimeState state = _states[id];
             return state.IsRegistered && state.Prefab != null;
         }
 
@@ -109,7 +105,7 @@ namespace ProjectGame.HotFix.Network.Runtime
         /// </summary>
         public void Release(NetworkPrefabId id)
         {
-            NetworkPrefabRuntimeState state = GetState(id);
+            NetworkPrefabRuntimeState state = _states[id];
 
             if (state.IsRegistered && state.Prefab != null)
                 _networkManager.RemoveNetworkPrefab(state.Prefab);
@@ -146,40 +142,11 @@ namespace ProjectGame.HotFix.Network.Runtime
             Debug.Log("[NetworkPrefabRegistry] 已释放全部 NetworkPrefab");
         }
 
-        private NetworkPrefabRuntimeState GetState(NetworkPrefabId id)
-        {
-            if (!_states.TryGetValue(id, out NetworkPrefabRuntimeState state))
-                throw new KeyNotFoundException($"NetworkPrefabCatalog 中不存在 Id：{id}");
-
-            return state;
-        }
-
-        private static void ValidateNetworkPrefab(NetworkPrefabId id, GameObject prefab)
-        {
-            if (!prefab.TryGetComponent<NetworkObject>(out _))
-                throw new InvalidOperationException($"NetworkPrefab {id} 的根节点没有 NetworkObject：{prefab.name}");
-        }
-
-        private static async UniTask WaitForCompletionAsync(AsyncOperationHandle<GameObject> handle, CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            while (!handle.IsDone)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                await UniTask.Yield(PlayerLoopTiming.Update, cancellationToken);
-            }
-            cancellationToken.ThrowIfCancellationRequested();
-        }
-
         /// <summary>Connection infrastructure exists locally before NGO starts; its prefab handler reuses it.</summary>
         public async UniTask<NetworkObject> PreparePersistentSeedAsync(NetworkPrefabId id, CancellationToken cancellationToken)
         {
             if (_seeds.TryGetValue(id, out PersistentSeedHandler existing)) return existing.Instance;
-            if (_networkManager.IsListening) throw new InvalidOperationException("会话种子必须在联网前准备");
-            if (GetState(id).Entry.Lifetime != NetworkPrefabLifetime.Persistent)
-                throw new InvalidOperationException("只有 Persistent Root 可以作为会话种子");
             GameObject prefab = await PrepareAsync(id, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
             NetworkObject instance = UnityEngine.Object.Instantiate(prefab).GetComponent<NetworkObject>();
             UnityEngine.Object.DontDestroyOnLoad(instance.gameObject);
             // NGO 启动时会扫描所有 active NetworkObject。种子保持 inactive，启动回调中显式 Spawn。
@@ -194,9 +161,7 @@ namespace ProjectGame.HotFix.Network.Runtime
             return instance;
         }
 
-        public NetworkObject GetPersistentSeed(NetworkPrefabId id)
-            => _seeds.TryGetValue(id, out PersistentSeedHandler handler) ? handler.Instance
-                : throw new InvalidOperationException($"尚未准备会话种子：{id}");
+        public NetworkObject GetPersistentSeed(NetworkPrefabId id) => _seeds[id].Instance;
 
         private sealed class PersistentSeedHandler : INetworkPrefabInstanceHandler
         {
@@ -216,6 +181,5 @@ namespace ProjectGame.HotFix.Network.Runtime
                 if (networkObject != null) networkObject.gameObject.SetActive(false);
             }
         }
-
     }
 }

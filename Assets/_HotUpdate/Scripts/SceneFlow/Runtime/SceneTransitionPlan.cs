@@ -4,26 +4,26 @@ using ProjectGame.HotFix.Network.Runtime;
 namespace ProjectGame.HotFix.SceneFlow
 {
     /// <summary>
-    /// µ¥´Î³¡¾°ÇĞ»»µÄ¶¨Òå
-    /// °üº¬²ÎÊıÎª£º
-    /// µ±Ç°µÄ³¡¾°ÑÚÂë£¬ÊÔÍ¼¼ÓÔØµÄ³¡¾°ÑÚÂë£¬LoadingÎÄ×Ö£¬ĞèÒª¼ÓÔØµÄ³¡¾°ÁĞ±í£¬ĞèÒªĞ¶ÔØµÄ³¡¾°ÁĞ±í
+    /// å•æ¬¡åœºæ™¯åˆ‡æ¢çš„å®šä¹‰
+    /// åŒ…å«å‚æ•°ä¸ºï¼š
+    /// å½“å‰çš„åœºæ™¯æ©ç ï¼Œè¯•å›¾åŠ è½½çš„åœºæ™¯æ©ç ï¼ŒLoadingæ–‡å­—ï¼Œéœ€è¦åŠ è½½çš„åœºæ™¯åˆ—è¡¨ï¼Œéœ€è¦å¸è½½çš„åœºæ™¯åˆ—è¡¨
     /// </summary>
     internal sealed class SceneTransitionPlan
     {
-        //ÕâÀïMaskÓÃÔÚÍøÂç³¡¾°ÖĞ£¬¿ìËÙ»ñÈ¡¶ÔÓ¦³¡¾°NetworkPrefabĞÅÏ¢
-        //ScenesToLoadµÈÔòÓÃÔÚ¾ßÌåµÄ³¡¾°¼ÓÔØÖĞ
+        //è¿™é‡ŒMaskç”¨åœ¨ç½‘ç»œåœºæ™¯ä¸­ï¼Œå¿«é€Ÿè·å–å¯¹åº”åœºæ™¯NetworkPrefabä¿¡æ¯
+        //ScenesToLoadç­‰åˆ™ç”¨åœ¨å…·ä½“çš„åœºæ™¯åŠ è½½ä¸­
         public NetworkSceneMask ExpectedSourceMask { get; }
         public NetworkSceneMask TargetMask { get; }
         public string LoadingMessage { get; }
-        public IReadOnlyList<PhysicalSceneReference> ScenesToLoad { get; }
-        public IReadOnlyList<PhysicalSceneReference> ScenesToUnload { get; }
+        public IReadOnlyList<string> ScenesToLoad { get; }
+        public IReadOnlyList<string> ScenesToUnload { get; }
 
         public SceneTransitionPlan(
             NetworkSceneMask expectedSourceMask,
             NetworkSceneMask targetMask,
             string loadingMessage,
-            IReadOnlyList<PhysicalSceneReference> scenesToLoad,
-            IReadOnlyList<PhysicalSceneReference> scenesToUnload)
+            IReadOnlyList<string> scenesToLoad,
+            IReadOnlyList<string> scenesToUnload)
         {
             ExpectedSourceMask = expectedSourceMask;
             TargetMask = targetMask;

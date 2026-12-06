@@ -46,16 +46,10 @@ namespace ProjectGame.HotFix.Network.Runtime
             if (IsInitialized)
                 return;
 
-            if (_catalog == null)
-                throw new InvalidOperationException("NetworkRuntimeBootstrap 未配置 NetworkPrefabCatalog");
-
-            if (_networkManager == null)
-                throw new InvalidOperationException("NetworkRuntimeBootstrap 找不到 NetworkManager");
-
             ConfigureSceneBackend();
 
             PrefabRegistry = new NetworkPrefabRegistry(_catalog, _networkManager);
-            ScopeManager = new NetworkScopeManager(_catalog,PrefabRegistry,_networkManager);
+            ScopeManager = new NetworkScopeManager(_catalog, PrefabRegistry, _networkManager);
 
             IsInitialized = true;
             Debug.Log($"[NetworkRuntimeBootstrap] 初始化完成，SceneBackend={_sceneBackend}");
@@ -67,21 +61,8 @@ namespace ProjectGame.HotFix.Network.Runtime
                 throw new InvalidOperationException(
                     "必须在 NetworkManager 启动前配置 Scene Backend");
 
-            switch (_sceneBackend)
-            {
-                case NetworkSceneBackend.Addressables:
-                    _networkManager.NetworkConfig.EnableSceneManagement = false;
-                    _networkManager.NetworkConfig.ForceSamePrefabs = false;
-                    break;
-
-                case NetworkSceneBackend.NgoIntegrated:
-                    _networkManager.NetworkConfig.EnableSceneManagement = true;
-                    _networkManager.NetworkConfig.ForceSamePrefabs = false;
-                    break;
-
-                default:
-                    throw new ArgumentOutOfRangeException();
-            }
+            _networkManager.NetworkConfig.EnableSceneManagement = false;
+            _networkManager.NetworkConfig.ForceSamePrefabs = false;
         }
 
         /// <summary>

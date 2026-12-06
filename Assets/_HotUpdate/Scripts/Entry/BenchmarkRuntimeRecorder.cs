@@ -300,15 +300,12 @@ namespace ProjectGame.HotFix.Benchmarking
 
         public void Initialize(BenchmarkLaunchOptions options, BenchmarkMovementDriver movement)
         {
-            _options = options ?? throw new ArgumentNullException(nameof(options));
-            _movement = movement ?? throw new ArgumentNullException(nameof(movement));
+            _options = options;
+            _movement = movement;
         }
 
         public void StartCapture()
         {
-            if (_capturing)
-                throw new InvalidOperationException("Benchmark 已经开始采样。");
-
             _frameMilliseconds.Clear();
             _mainThreadMilliseconds.Clear();
             _renderThreadMilliseconds.Clear();
@@ -436,9 +433,6 @@ namespace ProjectGame.HotFix.Benchmarking
 
         public BenchmarkRoleMetrics StopAndWrite()
         {
-            if (!_capturing)
-                throw new InvalidOperationException("Benchmark 尚未开始采样。");
-
             _capturing = false;
             _weaponRuntime.ShotFired -= OnShotFired;
             _weaponRuntime.ProjectileSpawned -= OnProjectileSpawned;

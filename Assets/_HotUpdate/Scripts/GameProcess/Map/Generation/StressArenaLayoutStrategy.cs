@@ -14,12 +14,6 @@ namespace ProjectGame.HotFix.Gameplay.Map.Generation
         [SerializeField, Min(0.1f)] private float _roomScale = 4f;
 
         public float RoomScale => _roomScale;
-
-        public void Validate()
-        {
-            if (_roomScale <= 0f || float.IsNaN(_roomScale) || float.IsInfinity(_roomScale))
-                throw new InvalidOperationException($"压测房间缩放非法：{_roomScale}");
-        }
     }
 
     /// <summary>
@@ -40,8 +34,6 @@ namespace ProjectGame.HotFix.Gameplay.Map.Generation
 
         public MapLayout Generate(MapGenerationRequest request)
         {
-            request.ValidateCommon();
-
             MapRoomDefinition[] rooms =
             {
                 new MapRoomDefinition(0, RoomType.Start, Vector3.zero, Quaternion.identity, 0)

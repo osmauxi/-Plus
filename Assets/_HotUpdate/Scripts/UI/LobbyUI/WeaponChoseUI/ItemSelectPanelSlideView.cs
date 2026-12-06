@@ -68,10 +68,6 @@ namespace ProjectGame.HotFix.UI.Lobby
         public void ResetHiddenImmediately()
         {
             KillTween();
-
-            if (_rectTransform == null)
-                _rectTransform = (RectTransform)transform;
-
             SetPositionX(_hiddenPositionX);
         }
 
@@ -82,10 +78,7 @@ namespace ProjectGame.HotFix.UI.Lobby
 
         private void KillTween()
         {
-            if (_tween == null)
-                return;
-
-            _tween.Kill();
+            _tween?.Kill();
             _tween = null;
         }
     }

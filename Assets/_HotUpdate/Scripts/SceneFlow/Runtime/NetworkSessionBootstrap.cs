@@ -55,12 +55,7 @@ namespace ProjectGame.HotFix.SceneFlow
                 //获取并实例化NetworkBootstrap
                 _prefabHandle = Addressables.LoadAssetAsync<GameObject>(PrefabAddress);
                 GameObject prefab = await _prefabHandle.ToUniTask(cancellationToken: cancellationToken);
-                GameObject root = Instantiate(prefab);
-                var bootstrap = root.GetComponent<NetworkSessionBootstrap>();
-                if (bootstrap == null) 
-                {
-                    Destroy(root); throw new InvalidOperationException("NetworkBootstrap 缺少会话引导"); 
-                }
+                var bootstrap = Instantiate(prefab).GetComponent<NetworkSessionBootstrap>();
                 await bootstrap.PrepareAsync(cancellationToken);
                 _creating.TrySetResult(bootstrap);
                 return bootstrap;

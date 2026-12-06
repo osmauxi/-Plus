@@ -1,4 +1,3 @@
-using System;
 using UnityEngine;
 
 namespace ProjectGame.HotFix.Gameplay.Map.View
@@ -35,7 +34,7 @@ namespace ProjectGame.HotFix.Gameplay.Map.View
                 targetRoomId,
                 otherRoomId,
                 portalTransform,
-                portalTransform != null ? portalTransform.forward : Vector3.zero,
+                portalTransform.forward,
                 centerOffset,
                 portalWidth,
                 portalHeight)
@@ -52,12 +51,6 @@ namespace ProjectGame.HotFix.Gameplay.Map.View
             float portalWidth,
             float portalHeight)
         {
-            if (portalTransform == null)
-                throw new ArgumentNullException(nameof(portalTransform));
-
-            if (inwardNormal.sqrMagnitude < 0.01f)
-                throw new ArgumentException("Portal 朝向向量不能为空 ", nameof(inwardNormal));
-
             ConnectionId = connectionId;
             TargetRoomId = targetRoomId;
             OtherRoomId = otherRoomId;

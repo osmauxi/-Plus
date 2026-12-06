@@ -30,8 +30,6 @@ namespace ProjectGame.HotFix.Gameplay.Network
 
         public void Initialize(NetworkSimulationClock clock)
         {
-            if (clock == null)
-                throw new ArgumentNullException(nameof(clock));
             if (_clock == clock)
                 return;
             if (IsInitialized)
@@ -59,8 +57,6 @@ namespace ProjectGame.HotFix.Gameplay.Network
         /// <summary>注入本帧经过的秒数。测试可手动驱动；正式运行只由本组件 Update 调用。</summary>
         public int Advance(double elapsedSeconds)
         {
-            if (double.IsNaN(elapsedSeconds) || double.IsInfinity(elapsedSeconds) || elapsedSeconds < 0d)
-                throw new ArgumentOutOfRangeException(nameof(elapsedSeconds));
             if (!IsInitialized)
                 return 0;
 

@@ -34,16 +34,10 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         [SerializeField] private Transform _inactiveRoot;
 
         private readonly Dictionary<string, PoolEntry> _entriesById = new(StringComparer.Ordinal);
-
         private readonly Dictionary<int, PoolEntry> _entryByInstanceId = new();
-
         private readonly Dictionary<int, NetworkObject> _instances = new();
-
         private readonly Dictionary<int, IPoolable[]> _poolableCallbacks = new();
-
         private readonly HashSet<int> _rentedInstanceIds = new();
-
-        private readonly HashSet<string> _configuredPrefabAddresses = new(StringComparer.Ordinal);
 
         private NetworkManager _networkManager;
         private CancellationTokenSource _lifetimeCts;
@@ -79,9 +73,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
             _networkManager = NetworkManager.Singleton;
 
-            if (_networkManager == null || !_networkManager.IsListening)
-                throw new InvalidOperationException("NGO 尚未启动，无法初始化网络对象池 ");
-
             //当前架构是在 NGO 已启动后动态注册 NetworkPrefab 
             //ForceSamePrefabs 开启时不允许这样使用 
             if (_networkManager.NetworkConfig.ForceSamePrefabs)
@@ -91,7 +82,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             {
                 _lifetimeCts = new CancellationTokenSource();
 
-                RegisterConfiguredDefinitions(cancellationToken);
+                RegisterConfiguredDefinitions();
 
                 IsInitialized = true;
 
@@ -117,13 +108,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// </summary>
         public async UniTask PreparePoolAsync(string poolId, CancellationToken cancellationToken)
         {
-            EnsureInitialized();
-
-            if (string.IsNullOrWhiteSpace(poolId))
-                throw new ArgumentException("PoolId 不能为空 ", nameof(poolId));
-
-            if (!_entriesById.TryGetValue(poolId, out PoolEntry entry))
-                throw new KeyNotFoundException($"没有登记网络对象池：{poolId}");
+            PoolEntry entry = _entriesById[poolId];
 
             if (entry.IsPrepared)
                 return;
@@ -146,11 +131,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// </summary>
         public async UniTask PreparePoolsAsync(IEnumerable<string> poolIds, CancellationToken cancellationToken)
         {
-            EnsureInitialized();
-
-            if (poolIds == null)
-                throw new ArgumentNullException(nameof(poolIds));
-
             HashSet<string> uniqueIds = new(StringComparer.Ordinal);
 
             foreach (string poolId in poolIds)
@@ -217,10 +197,8 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// </summary>
         public void DespawnAndReturn(NetworkObject instance)
         {
-            if (instance == null)
+            if (instance == null || !IsInitialized || _networkManager == null)
                 return;
-
-            EnsureInitialized();
 
             if (!_networkManager.IsServer)
             {
@@ -242,7 +220,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
                 return;
             }
 
-            
             //false表示NGO Despawn后不Destroy GameObject 
             //Client通过PrefabHandler.Destroy返回自己的本地池 
             if (instance.IsSpawned)
@@ -255,7 +232,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         }
 
         public async UniTask ShutdownAsync(CancellationToken cancellationToken)
-        {   
+        {
             //Shutdown不接受外部取消 
             //先结束当前正在进行的Addressables Prepare 
             _lifetimeCts?.Cancel();
@@ -298,32 +275,20 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
         public bool ReleasePool(string poolId)
         {
-            EnsureInitialized();
+            PoolEntry entry = _entriesById[poolId];
 
-            if (string.IsNullOrWhiteSpace(poolId))
-                throw new ArgumentException("PoolId 不能为空 ", nameof(poolId));
-
-            if (!_entriesById.TryGetValue(poolId, out PoolEntry entry))
-                throw new KeyNotFoundException($"没有登记网络对象池：{poolId}");
-
-            if (!CanReleaseEntry(entry, true))
+            if (!CanReleaseEntry(entry))
                 return false;
 
-            ReleasePreparedEntry(entry);
+            ReleaseEntryResources(entry);
 
             Debug.Log($"[{nameof(SyncObjectPool)}] 网络对象池已释放：{poolId}");
 
             return true;
-
         }
 
         public bool ReleasePools(IEnumerable<string> poolIds)
         {
-            EnsureInitialized();
-
-            if (poolIds == null)
-                throw new ArgumentNullException(nameof(poolIds));
-
             HashSet<string> uniquePoolIds = new(StringComparer.Ordinal);
 
             foreach (string poolId in poolIds)
@@ -338,16 +303,13 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             //先保证整批对象都能释放 
             foreach (string poolId in uniquePoolIds)
             {
-                if (!_entriesById.TryGetValue(poolId, out PoolEntry entry))
-                    throw new KeyNotFoundException($"没有登记网络对象池：{poolId}");
-
-                if (!CanReleaseEntry(entry, true))
+                if (!CanReleaseEntry(_entriesById[poolId]))
                     return false;
             }
 
             //所有Entry都安全后再真正修改状态 
             foreach (string poolId in uniquePoolIds)
-                ReleasePreparedEntry(_entriesById[poolId]);
+                ReleaseEntryResources(_entriesById[poolId]);
 
             Debug.Log($"[{nameof(SyncObjectPool)}] 批量释放网络对象池完成，PoolCount={uniquePoolIds.Count}");
 
@@ -356,16 +318,14 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
         public bool ReleaseAllPreparedPools()
         {
-            EnsureInitialized();
-
             foreach (PoolEntry entry in _entriesById.Values)
             {
-                if (!CanReleaseEntry(entry, true))
+                if (!CanReleaseEntry(entry))
                     return false;
             }
 
             foreach (PoolEntry entry in _entriesById.Values)
-                ReleasePreparedEntry(entry);
+                ReleaseEntryResources(entry);
 
             Debug.Log($"[{nameof(SyncObjectPool)}] 所有已准备网络对象池均已释放 ");
 
@@ -374,26 +334,19 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
         public int GetPoolRentedCount(string poolId)
         {
-            EnsureInitialized();
-
-            if (!_entriesById.TryGetValue(poolId, out PoolEntry entry))
-                throw new KeyNotFoundException($"没有登记网络对象池：{poolId}");
-
-            return entry.RentedCount;
+            return _entriesById[poolId].RentedCount;
         }
 
         private async UniTaskVoid PrepareEntryAsync(PoolEntry entry, CancellationToken cancellationToken)
         {
             AsyncOperationHandle<GameObject> handle = default;
-            bool hasHandle = false;
 
             try
-            {  
+            {
                 //每个Pool只发起一次Addressables Load 
                 handle = Addressables.LoadAssetAsync<GameObject>(entry.Config.PrefabAddress);
-                hasHandle = true;
 
-                GameObject prefabObject =  await handle.ToUniTask(cancellationToken: cancellationToken);
+                GameObject prefabObject = await handle.ToUniTask(cancellationToken: cancellationToken);
 
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -403,16 +356,12 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
                 if (!prefabObject.TryGetComponent(out NetworkObject networkPrefab))
                     throw new InvalidOperationException($"Addressable Prefab 缺少 NetworkObject：Pool={entry.Config.Id}");
 
-                //PrefabIdHash标明一个对象类型，比如一个prefab的PrefabIdHash是固定的
-                //PrefabIdHash是一个uint类型的哈希值，NGO用它来识别不同的网络对象类型 
-                //NGO的整个对象同步，本质上就是先靠PrefabIdHash找类型，Spawn后再靠NetworkObjectId找实例
-                uint prefabHash = networkPrefab.PrefabIdHash;
-
                 entry.PrefabObject = prefabObject;
                 entry.NetworkPrefab = networkPrefab;
 
                 entry.PrefabHandle = handle;
                 entry.HasPrefabHandle = true;
+                handle = default;
 
                 //将Prefab注册进NetworkPrefabList，这样NGO就认识这个prefab了
                 _networkManager.PrefabHandler.AddNetworkPrefab(prefabObject);
@@ -439,9 +388,9 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             }
             catch (Exception exception)
             {
-                RollbackPrepare(entry);
+                ReleaseEntryResources(entry);
 
-                if (hasHandle && !entry.HasPrefabHandle && handle.IsValid())
+                if (handle.IsValid())
                     Addressables.Release(handle);
 
                 entry.PrepareCompletion?.TrySetException(exception);
@@ -455,61 +404,22 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// <summary>
         /// Initialize时只登记数据定义 
         /// </summary>
-        private void RegisterConfiguredDefinitions(CancellationToken cancellationToken)
+        private void RegisterConfiguredDefinitions()
         {
-            Dictionary<int, Config_SyncObjectPool> table = ConfigManager.Instance.GetTable<Config_SyncObjectPool>();
-
-            if (table == null)
-                throw new InvalidOperationException("未加载 SyncObjectPool 配置表 ");
-
-            var configIds = new List<int>(table.Keys);
-            configIds.Sort();
-
-            for (int index = 0; index < configIds.Count; index++)
+            foreach (Config_SyncObjectPool row in ConfigManager.Instance.GetTable<Config_SyncObjectPool>().Values)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                int configId = configIds[index];
-                Config_SyncObjectPool row = table[configId];
-
-                if (row == null)
-                    throw new InvalidOperationException($"SyncObjectPool 配置为空，ConfigId={configId}");
-
-                if (row.ConfigId != configId)
-                    throw new InvalidOperationException(
-                        $"SyncObjectPool 配置主键不一致：DictionaryKey={configId}，ConfigId={row.ConfigId}");
-
                 var config = new PoolItemConfig(
                     row.PoolId,
                     row.PrefabAddress,
                     row.InitialCapacity,
                     row.MaxSize);
 
-                RegisterDefinition(row.GroupName, config);
+                _entriesById.Add(config.Id, new PoolEntry { Config = config });
             }
-        }
-
-        private void RegisterDefinition(string groupName, PoolItemConfig config)
-        {
-            config.Validate(groupName);
-
-            if (_entriesById.ContainsKey(config.Id))
-                throw new InvalidOperationException($"Network PoolId 重复：{config.Id}");
-
-            if (!_configuredPrefabAddresses.Add(config.PrefabAddress))
-                throw new InvalidOperationException($"多个 Network Pool 指向同一个 PrefabAddress：{config.PrefabAddress}");
-
-            _entriesById.Add(config.Id, new PoolEntry
-            {
-                Config = config
-            });
         }
 
         private void CreateRuntimePool(PoolEntry entry)
         {
-            if (entry.NetworkPrefab == null)
-                throw new InvalidOperationException($"Pool={entry.Config.Id} 尚未加载 NetworkPrefab ");
-
             entry.Pool = new ObjectPool<NetworkObject>(
                 createFunc: () => CreateInstance(entry),
                 actionOnGet: null,
@@ -522,18 +432,15 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
         private NetworkObject SpawnInternal(string poolId, Vector3 position, Quaternion rotation, ulong? ownerClientId, bool destroyWithScene)
         {
-            EnsureInitialized();
-
             if (!_networkManager.IsServer)
             {
                 Debug.LogWarning($"[{nameof(SyncObjectPool)}] 只有 Server 可以 Spawn 网络对象 ");
                 return null;
             }
 
-            if (!_entriesById.TryGetValue(poolId, out PoolEntry entry))
-                throw new KeyNotFoundException($"没有登记网络对象池：{poolId}");
+            PoolEntry entry = _entriesById[poolId];
 
-            if (!entry.IsPrepared || entry.Pool == null)
+            if (!entry.IsPrepared)
                 throw new InvalidOperationException($"网络对象池尚未 Prepare：{poolId}");
 
             NetworkObject instance = RentInstance(entry, position, rotation);
@@ -572,16 +479,13 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             if (ownerScene.IsValid() && ownerScene.isLoaded && instance.gameObject.scene != ownerScene)
                 SceneManager.MoveGameObjectToScene(instance.gameObject, ownerScene);
 
-            bool autoObjectParentSync = instance.AutoObjectParentSync;
-            instance.AutoObjectParentSync = false;
-            instance.transform.SetParent(InactiveRoot, false);
-            instance.AutoObjectParentSync = autoObjectParentSync;
+            SetUnspawnedParent(instance, InactiveRoot);
 
             int instanceId = instance.GetInstanceID();
 
             _entryByInstanceId.Add(instanceId, entry);
             _instances.Add(instanceId, instance);
-            _poolableCallbacks.Add(instanceId, CollectPoolableCallbacks(instance.gameObject));
+            _poolableCallbacks.Add(instanceId, instance.GetComponentsInChildren<IPoolable>(true));
 
             return instance;
         }
@@ -591,14 +495,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// </summary>
         private NetworkObject RentInstance(PoolEntry entry, Vector3 position, Quaternion rotation)
         {
-            if (!entry.IsPrepared || entry.Pool == null)
-                throw new InvalidOperationException($"网络对象池尚未准备完成：{entry.Config.Id}");
-
             NetworkObject instance = entry.Pool.Get();
-
-            if (instance == null)
-                throw new InvalidOperationException($"网络对象池返回空实例：{entry.Config.Id}");
-
             int instanceId = instance.GetInstanceID();
 
             if (!_rentedInstanceIds.Add(instanceId))
@@ -610,7 +507,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             SetUnspawnedParent(instance, null);
             instanceTransform.SetPositionAndRotation(position, rotation);
             instanceTransform.localScale = Vector3.one;
-            
+
             InvokeRentCallbacks(instanceId);
 
             instance.gameObject.SetActive(true);
@@ -638,12 +535,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             }
 
             entry.RentedCount--;
-
-            if (entry.RentedCount < 0)
-            {
-                entry.RentedCount = 0;
-                Debug.LogError($"[{nameof(SyncObjectPool)}] Pool={entry.Config.Id} 的 RentedCount 出现异常 ");
-            }
 
             if (instance.IsSpawned)
             {
@@ -710,18 +601,13 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
                 targetPool.Release(instances[i]);
         }
 
-        private void ReleasePreparedEntry(PoolEntry entry)
+        /// <summary>
+        /// 释放单个 Entry 已持有的 NGO 绑定、池实例与 Addressables Handle（兼容正常释放与 Prepare 失败回滚）
+        /// </summary>
+        private void ReleaseEntryResources(PoolEntry entry)
         {
-            if (!entry.IsPrepared)
-                return;
-
-           //此时必须保证：
-           //所有NetworkObject已经Despawn；
-           //所有实例已经返回Pool 
             RemoveNetworkBindings(entry);
-  
-            //Handler已经移除，不会再有新的NGO Instantiate / Destroy
-            //进入这个ObjectPool 
+
             if (entry.Pool != null)
             {
                 entry.Pool.Clear();
@@ -742,46 +628,24 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             entry.IsPrepared = false;
         }
 
-        private bool CanReleaseEntry(PoolEntry entry, bool logWarning)
+        private bool CanReleaseEntry(PoolEntry entry)
         {
             if (!entry.IsPrepared && !entry.IsPreparing)
                 return true;
 
             if (entry.IsPreparing)
             {
-                if (logWarning)
-                    Debug.LogWarning($"[{nameof(SyncObjectPool)}] Pool 正在 Prepare，暂时不能 Release：{entry.Config.Id}");
-
+                Debug.LogWarning($"[{nameof(SyncObjectPool)}] Pool 正在 Prepare，暂时不能 Release：{entry.Config.Id}");
                 return false;
             }
 
             if (entry.RentedCount > 0)
             {
-                if (logWarning)
-                    Debug.LogWarning($"[{nameof(SyncObjectPool)}] Pool={entry.Config.Id} 仍有 {entry.RentedCount} 个 NetworkObject 在使用，不能 Release ");
-
+                Debug.LogWarning($"[{nameof(SyncObjectPool)}] Pool={entry.Config.Id} 仍有 {entry.RentedCount} 个 NetworkObject 在使用，不能 Release ");
                 return false;
             }
 
             return true;
-        }
-
-        private static IPoolable[] CollectPoolableCallbacks(GameObject instance)
-        {
-            MonoBehaviour[] behaviours = instance.GetComponentsInChildren<MonoBehaviour>(true);
-
-            if (behaviours == null || behaviours.Length == 0)
-                return Array.Empty<IPoolable>();
-
-            List<IPoolable> callbacks = new();
-
-            for (int i = 0; i < behaviours.Length; i++)
-            {
-                if (behaviours[i] is IPoolable poolable)
-                    callbacks.Add(poolable);
-            }
-
-            return callbacks.ToArray();
         }
 
         private void InvokeRentCallbacks(int instanceId)
@@ -820,56 +684,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             }
         }
 
-        /// <summary>
-        /// Prepare 中途失败时，只回滚当前Entry 
-        /// </summary>
-        private void RollbackPrepare(PoolEntry entry)
-        {
-            if (entry.IsHandlerRegistered && entry.PrefabObject != null)
-            {
-                try
-                {
-                    _networkManager?.PrefabHandler.RemoveHandler(entry.PrefabObject);
-                }
-                catch (Exception exception)
-                {
-                    Debug.LogError($"[{nameof(SyncObjectPool)}] Prepare 回滚 Handler 失败：\n{exception}");
-                }
-
-                entry.IsHandlerRegistered = false;
-            }
-
-            if (entry.IsNetworkPrefabRegistered && entry.PrefabObject != null)
-            {
-                try
-                {
-                    _networkManager?.PrefabHandler.RemoveNetworkPrefab(entry.PrefabObject);
-                }
-                catch (Exception exception)
-                {
-                    Debug.LogError($"[{nameof(SyncObjectPool)}] Prepare 回滚 NetworkPrefab 失败：\n{exception}");
-                }
-
-                entry.IsNetworkPrefabRegistered = false;
-            }
-
-            if (entry.Pool != null)
-            {
-                entry.Pool.Clear();
-                entry.Pool = null;
-            }
-
-            entry.NetworkPrefab = null;
-            entry.PrefabObject = null;
-            entry.IsPrepared = false;
-
-            if (entry.HasPrefabHandle && entry.PrefabHandle.IsValid())
-                Addressables.Release(entry.PrefabHandle);
-
-            entry.PrefabHandle = default;
-            entry.HasPrefabHandle = false;
-        }
-
         private void ShutdownInternal()
         {
             if (!IsInitialized && _entriesById.Count == 0 && _instances.Count == 0)
@@ -879,11 +693,11 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             }
 
             DestroyRemainingRentedInstances();
-       
+
             //所有运行时 NetworkObject 都已经处理完毕，
             //可以逐个释放 Prepared Pool 
             foreach (PoolEntry entry in _entriesById.Values)
-                ReleasePreparedEntry(entry);
+                ReleaseEntryResources(entry);
 
             _rentedInstanceIds.Clear();
             _poolableCallbacks.Clear();
@@ -896,7 +710,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
             _networkManager = null;
             IsInitialized = false;
-            _configuredPrefabAddresses.Clear();
 
             DisposeLifetimeToken();
 
@@ -970,12 +783,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             }
         }
 
-        private void EnsureInitialized()
-        {
-            if (!IsInitialized)
-                throw new InvalidOperationException($"{nameof(SyncObjectPool)} 尚未初始化，请确认它已加入 GameRuntimeBootstrap ");
-        }
-
         private void DisposeLifetimeToken()
         {
             if (_lifetimeCts == null)
@@ -991,7 +798,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             if (Instance != this)
                 return;
 
-            _lifetimeCts?.Cancel();
             ShutdownInternal();
 
             Instance = null;

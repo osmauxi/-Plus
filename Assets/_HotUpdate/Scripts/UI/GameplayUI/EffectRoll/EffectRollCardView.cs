@@ -33,11 +33,11 @@ namespace ProjectGame.HotFix.UI.Gameplay.EffectRoll
         private CanvasGroup _canvasGroup;
         private Vector3 _baseScale;
         private Color _baseFrameColor;
+        private bool _visualCacheInitialized;
         private Tween _scaleTween;
         private Tween _fadeTween;
         private Tween _colorTween;
         private int _index;
-        private bool _visualCacheInitialized;
 
         public Button Button => _button;
         public event Action<int> Clicked;
@@ -80,16 +80,12 @@ namespace ProjectGame.HotFix.UI.Gameplay.EffectRoll
 
         public void SetIcon(Sprite sprite)
         {
-            if (_iconImage == null) 
-                return;
             _iconImage.sprite = sprite;
             _iconImage.enabled = sprite != null;
         }
 
         public void ClearIcon()
         {
-            if (_iconImage == null) 
-                return;
             _iconImage.sprite = null;
             _iconImage.enabled = false;
         }
@@ -117,10 +113,9 @@ namespace ProjectGame.HotFix.UI.Gameplay.EffectRoll
             Color targetColor = focused ? _focusedFrameColor : _baseFrameColor;
             _scaleTween = transform.DOScale(targetScale, _focusDuration)
                 .SetEase(Ease.OutQuad).SetUpdate(true).SetLink(gameObject);
-            if (_frameImage != null)
-                _colorTween = DOTween.To(() => _frameImage.color, value => _frameImage.color = value,
-                        targetColor, _focusDuration)
-                    .SetUpdate(true).SetLink(gameObject);
+            _colorTween = DOTween.To(() => _frameImage.color, value => _frameImage.color = value,
+                    targetColor, _focusDuration)
+                .SetUpdate(true).SetLink(gameObject);
         }
 
         public void PlayPressed()
@@ -137,7 +132,18 @@ namespace ProjectGame.HotFix.UI.Gameplay.EffectRoll
             KillTweens();
             transform.localScale = _baseScale;
             _canvasGroup.alpha = 1f;
-            if (_frameImage != null) _frameImage.color = _baseFrameColor;
+            _frameImage.color = _baseFrameColor;
+        }
+
+        private void EnsureVisualCache()
+        {
+            if (_visualCacheInitialized)
+                return;
+
+            _visualCacheInitialized = true;
+            _canvasGroup = GetComponent<CanvasGroup>();
+            _baseScale = transform.localScale;
+            _baseFrameColor = _frameImage.color;
         }
 
         public void KillTweens()
@@ -153,16 +159,6 @@ namespace ProjectGame.HotFix.UI.Gameplay.EffectRoll
         public void OnSelect(BaseEventData eventData) => FocusChanged?.Invoke(_index, true);
         public void OnDeselect(BaseEventData eventData) => FocusChanged?.Invoke(_index, false);
         private void HandleClicked() => Clicked?.Invoke(_index);
-
-        private void EnsureVisualCache()
-        {
-            if (_visualCacheInitialized) return;
-            if (_canvasGroup == null) 
-                _canvasGroup = GetComponent<CanvasGroup>();
-            _baseScale = transform.localScale;
-            _baseFrameColor = _frameImage == null ? Color.white : _frameImage.color;
-            _visualCacheInitialized = true;
-        }
 
         /// <summary>
         /// 卡片文字和图标位于 Button 图像上方，只负责展示，不能拦截按钮射线。

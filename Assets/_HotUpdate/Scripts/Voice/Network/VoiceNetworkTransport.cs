@@ -9,13 +9,15 @@ namespace ProjectGame.HotFix.Voice.Network
     /// </summary>
     public sealed class VoiceNetworkTransport : IDisposable
     {
+        public const int MaxPacketBytes = 4000;
+
         private const string ClientVoiceMessage = "VoiceC2S";
         private const string ServerVoiceMessage = "VoiceS2C";
         private const string ClientStateMessage = "VoiceStateC2S";
         private const string ServerStateMessage = "VoiceStateS2C";
 
         private readonly NetworkManager _networkManager;
-        private byte[] _receiveBuffer = new byte[VoiceOpusEncoder.MaxPacketBytes];
+        private byte[] _receiveBuffer = new byte[MaxPacketBytes];
         private bool _serverHandlerRegistered;
         private bool _clientHandlerRegistered;
 
@@ -59,9 +61,6 @@ namespace ProjectGame.HotFix.Voice.Network
                 return;
             }
 
-            if (!_networkManager.IsClient)
-                return;
-
             using var writer = new FastBufferWriter(
                 sizeof(byte),
                 Allocator.Temp);
@@ -76,9 +75,6 @@ namespace ProjectGame.HotFix.Voice.Network
 
         public void SendVoice(ushort sequence, byte[] opusData, int opusLength)
         {
-            if (opusLength <= 0)
-                return;
-
             // Host 已经在服务端进程内，直接走中继，避免给自己发送 C2S。
             if (_networkManager.IsHost)
             {
@@ -89,9 +85,6 @@ namespace ProjectGame.HotFix.Voice.Network
                     opusLength);
                 return;
             }
-
-            if (!_networkManager.IsClient)
-                return;
 
             using var writer = new FastBufferWriter(
                 sizeof(ushort) + opusLength,
@@ -109,9 +102,6 @@ namespace ProjectGame.HotFix.Voice.Network
 
         private void OnClientVoiceReceived(ulong senderClientId, FastBufferReader reader)
         {
-            if (!_networkManager.IsServer)
-                return;
-
             reader.ReadValueSafe(out ushort sequence);
 
             int opusLength = reader.Length - reader.Position;
@@ -126,9 +116,6 @@ namespace ProjectGame.HotFix.Voice.Network
             ulong senderClientId,
             FastBufferReader reader)
         {
-            if (!_networkManager.IsServer)
-                return;
-
             reader.ReadValueSafe(out byte state);
             RelayMicrophoneState(senderClientId, state != 0);
         }

@@ -25,11 +25,6 @@ namespace ProjectGame.HotFix.SceneFlow
         [SerializeField] private string _gameRuntimeSceneAddress = "Assets/_HotUpdate/Scenes/GameRunTimeScene.unity";
         [SerializeField] private string _gameUISceneAddress = "Assets/_HotUpdate/Scenes/UIGameUIScene.unity";
 
-        [Header("NGO场景地址")]
-        [SerializeField] private string _lobbyNgoSceneName = "LobbyScene";
-        [SerializeField] private string _gameRuntimeNgoSceneName = "GameRunTimeScene";
-        [SerializeField] private string _gameUINgoSceneName = "UIGameUIScene";
-
         [Header("网络准备屏障")]
         [SerializeField] private AddressableSceneBarrier _addressableSceneBarrier;
         [SerializeField] private NetworkScopeBarrier _networkScopeBarrier;
@@ -88,24 +83,19 @@ namespace ProjectGame.HotFix.SceneFlow
         /// </summary>
         public UniTask TransitionToGameSceneAsync()
         {
-            PhysicalSceneReference lobby = LobbyScene();
-            var gameScenes = new[] { GameRuntimeScene(), GameUIScene() };
-
             return RunTransitionAsync(
                 new SceneTransitionPlan(
                     NetworkSceneMask.Lobby,
                     NetworkSceneMask.GameRuntime | NetworkSceneMask.GameUI,
                     "正在进入游戏...",
-                    gameScenes,
-                    new[] { lobby }));
+                    new[] { _gameRuntimeSceneAddress, _gameUISceneAddress },
+                    new[] { _lobbySceneAddress }));
         }
 
         public UniTask TransitionToLobbySceneAsync()
         {
-
-            NetworkSceneMask activeMask = RequireRuntime().ScopeManager.ActiveSceneMask;
+            NetworkSceneMask activeMask = NetworkRuntimeBootstrap.Instance.ScopeManager.ActiveSceneMask;
             bool isInitialLobby = activeMask == NetworkSceneMask.None;
-            var gameScenes = new[] { GameUIScene(), GameRuntimeScene() };
 
             return RunTransitionAsync(
                 new SceneTransitionPlan(
@@ -114,10 +104,10 @@ namespace ProjectGame.HotFix.SceneFlow
                         : NetworkSceneMask.GameRuntime | NetworkSceneMask.GameUI,
                     NetworkSceneMask.Lobby,
                     isInitialLobby ? "正在进入大厅..." : "正在返回大厅...",
-                    new[] { LobbyScene() },
+                    new[] { _lobbySceneAddress },
                     isInitialLobby
-                        ? Array.Empty<PhysicalSceneReference>()
-                        : gameScenes));
+                        ? Array.Empty<string>()
+                        : new[] { _gameUISceneAddress, _gameRuntimeSceneAddress }));
         }
 
         public void CancelCurrentFlow()
@@ -127,7 +117,7 @@ namespace ProjectGame.HotFix.SceneFlow
         }
         private async UniTask RunTransitionAsync(SceneTransitionPlan plan)
         {
-            NetworkRuntimeBootstrap bootstrap = RequireRuntime();
+            NetworkRuntimeBootstrap bootstrap = NetworkRuntimeBootstrap.Instance;
             if (!IsServer)
             {
                 Debug.LogWarning("只有 Server/Host 可以发起 SceneFlow");
@@ -146,7 +136,7 @@ namespace ProjectGame.HotFix.SceneFlow
             //发出了与当前状态不符的切场请求，说明客户端可能存在异常状态。
             if (activeMask != plan.ExpectedSourceMask)
             {
-                throw new InvalidOperationException($"不支持的 SceneFlow 起点：Current={activeMask}，" +$"Expected={plan.ExpectedSourceMask}");
+                throw new InvalidOperationException($"不支持的 SceneFlow 起点：Current={activeMask}，" + $"Expected={plan.ExpectedSourceMask}");
             }
 
             _flowCts = CancellationTokenSource.CreateLinkedTokenSource(this.GetCancellationTokenOnDestroy());
@@ -154,7 +144,7 @@ namespace ProjectGame.HotFix.SceneFlow
             _isTransitioning = true;
             _recoveryLobbyRevision = -1;
 
-            var loadedTargets = new List<PhysicalSceneReference>();
+            var loadedTargets = new List<string>();
             bool scopePrepareStarted = false;
             bool commitStarted = false;
 
@@ -162,17 +152,12 @@ namespace ProjectGame.HotFix.SceneFlow
             {
                 ShowLoadingClientRpc(plan.LoadingMessage);
                 //物理加载阶段
-                var backend = new SceneFlowBackendRouter(
-                    bootstrap,
-                    _addressableSceneBarrier,
-                    _operationTimeoutSeconds);
-
-                foreach (PhysicalSceneReference scene in plan.ScenesToLoad)
+                foreach (string scene in plan.ScenesToLoad)
                 {
                     //屏障部分失败时，也需要对所有端执行幂等Unload
                     //这里让Client进行场景的加载
                     loadedTargets.Add(scene);
-                    await backend.LoadAsync(scene, cancellationToken);
+                    await _addressableSceneBarrier.LoadForAllClientsAsync(scene, _operationTimeoutSeconds, cancellationToken);
                 }
                 //网络Scope屏障阶段
                 //这里等待所有客户端完成场景所需NetworkPrefab的注册并返回ACK
@@ -215,8 +200,8 @@ namespace ProjectGame.HotFix.SceneFlow
                     _operationTimeoutSeconds,
                     cancellationToken);
                 //销毁旧场景
-                foreach (PhysicalSceneReference scene in plan.ScenesToUnload)
-                    await backend.UnloadAsync(scene, cancellationToken);
+                foreach (string scene in plan.ScenesToUnload)
+                    await _addressableSceneBarrier.UnloadForAllClientsAsync(scene, _operationTimeoutSeconds, cancellationToken);
 
                 cancellationToken.ThrowIfCancellationRequested();
                 _networkScopeBarrier.ActivateForAllClients();
@@ -229,12 +214,12 @@ namespace ProjectGame.HotFix.SceneFlow
                 //Commit后失败，无法回滚，交给后续Recovery流程处理
                 if (!commitStarted)
                 {
-                    if (!await TryRollbackPreCommitAsync(bootstrap,loadedTargets,scopePrepareStarted))
-                        await RecoverToLobbyAsync(bootstrap);
+                    if (!await TryRollbackPreCommitAsync(loadedTargets, scopePrepareStarted))
+                        await RecoverToLobbyAsync();
                 }
                 else
                 {
-                    await RecoverToLobbyAsync(bootstrap);
+                    await RecoverToLobbyAsync();
                 }
 
                 Debug.LogError($"[GameSceneFlowController] 切场失败：{exception}");
@@ -250,8 +235,7 @@ namespace ProjectGame.HotFix.SceneFlow
         }
 
         private async UniTask<bool> TryRollbackPreCommitAsync(
-            NetworkRuntimeBootstrap bootstrap,
-            List<PhysicalSceneReference> loadedTargets,
+            List<string> loadedTargets,
             bool scopePrepareStarted)
         {
             using (var rollbackCts = new CancellationTokenSource())
@@ -276,13 +260,12 @@ namespace ProjectGame.HotFix.SceneFlow
                     }
                 }
 
-                var backend = new SceneFlowBackendRouter(bootstrap,_addressableSceneBarrier,_operationTimeoutSeconds);
                 //逆序卸载Scene
                 for (int i = loadedTargets.Count - 1; i >= 0; i--)
                 {
                     try
                     {
-                        await backend.UnloadAsync(loadedTargets[i],rollbackCts.Token);
+                        await _addressableSceneBarrier.UnloadForAllClientsAsync(loadedTargets[i], _operationTimeoutSeconds, rollbackCts.Token);
                     }
                     catch (Exception exception)
                     {
@@ -348,7 +331,7 @@ namespace ProjectGame.HotFix.SceneFlow
         private async UniTaskVoid RecoverAfterActivationFailureAsync()
         {
             _isTransitioning = true;
-            try { await RecoverToLobbyAsync(RequireRuntime()); }
+            try { await RecoverToLobbyAsync(); }
             catch (Exception exception) { Debug.LogError($"[GameSceneFlowController] 返回大厅失败：{exception}"); }
             finally
             {
@@ -358,7 +341,7 @@ namespace ProjectGame.HotFix.SceneFlow
         }
 
         /// <summary>Partial Commit is discarded; rebuild Lobby from each peer's actual resources.</summary>
-        private async UniTask RecoverToLobbyAsync(NetworkRuntimeBootstrap bootstrap)
+        private async UniTask RecoverToLobbyAsync()
         {
             if (_isRecovering) return;
             _isRecovering = true;
@@ -367,9 +350,8 @@ namespace ProjectGame.HotFix.SceneFlow
                 ShowLoadingClientRpc("正在返回大厅...");
                 // Independent of the failed flow's cancellation token. Each operation is bounded.
                 CancellationToken token = this.GetCancellationTokenOnDestroy();
-                var backend = new SceneFlowBackendRouter(bootstrap, _addressableSceneBarrier, _operationTimeoutSeconds);
                 await _networkScopeBarrier.ResetForRecoveryForAllClientsAsync(_operationTimeoutSeconds, token);
-                await backend.LoadAsync(LobbyScene(), token);
+                await _addressableSceneBarrier.LoadForAllClientsAsync(_lobbySceneAddress, _operationTimeoutSeconds, token);
                 await _networkScopeBarrier.PrepareForAllClientsAsync(NetworkSceneMask.Lobby, _operationTimeoutSeconds, token);
                 _recoveryLobbyRevision = _networkScopeBarrier.Revision;
                 _networkScopeBarrier.SpawnPreparedScope();
@@ -377,8 +359,8 @@ namespace ProjectGame.HotFix.SceneFlow
                 await _networkScopeBarrier.RunPreCommitStagesForAllClientsAsync(_operationTimeoutSeconds, token);
                 await _networkScopeBarrier.CommitForAllClientsAsync(_operationTimeoutSeconds, token);
                 await _networkScopeBarrier.CleanupObsoleteScopeForAllClientsAsync(_operationTimeoutSeconds, token);
-                await backend.UnloadAsync(GameUIScene(), token);
-                await backend.UnloadAsync(GameRuntimeScene(), token);
+                await _addressableSceneBarrier.UnloadForAllClientsAsync(_gameUISceneAddress, _operationTimeoutSeconds, token);
+                await _addressableSceneBarrier.UnloadForAllClientsAsync(_gameRuntimeSceneAddress, _operationTimeoutSeconds, token);
                 _networkScopeBarrier.ActivateForAllClients();
                 Debug.Log("[GameSceneFlowController] 已恢复 Lobby Scope");
             }
@@ -409,40 +391,7 @@ namespace ProjectGame.HotFix.SceneFlow
             if (_localRecoveryStarted) return;
             _localRecoveryStarted = true;
             SceneFlowLobbyRecovery.ReturnLocallyAsync(NetworkManager, NetworkRuntimeBootstrap.Instance,
-                LobbyScene(), GameUIScene(), GameRuntimeScene(), _operationTimeoutSeconds).Forget();
-        }
-
-        private static NetworkRuntimeBootstrap RequireRuntime()
-        {
-            NetworkRuntimeBootstrap bootstrap = NetworkRuntimeBootstrap.Instance;
-            if (bootstrap == null || !bootstrap.IsInitialized)
-            {
-                throw new InvalidOperationException(
-                    "NetworkRuntimeBootstrap 必须在 StartHost/StartClient 前 Initialize");
-            }
-
-            return bootstrap;
-        }
-
-        private PhysicalSceneReference LobbyScene()
-        {
-            return new PhysicalSceneReference(
-                _lobbySceneAddress,
-                _lobbyNgoSceneName);
-        }
-
-        private PhysicalSceneReference GameRuntimeScene()
-        {
-            return new PhysicalSceneReference(
-                _gameRuntimeSceneAddress,
-                _gameRuntimeNgoSceneName);
-        }
-
-        private PhysicalSceneReference GameUIScene()
-        {
-            return new PhysicalSceneReference(
-                _gameUISceneAddress,
-                _gameUINgoSceneName);
+                _lobbySceneAddress, _gameUISceneAddress, _gameRuntimeSceneAddress, _operationTimeoutSeconds).Forget();
         }
 
         [ClientRpc]

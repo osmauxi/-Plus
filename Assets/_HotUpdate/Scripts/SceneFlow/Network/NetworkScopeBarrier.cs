@@ -57,7 +57,6 @@ namespace ProjectGame.HotFix.SceneFlow
 
         public UniTask PrepareForAllClientsAsync(NetworkSceneMask targetMask, float timeoutSeconds, CancellationToken cancellationToken)
         {
-            EnsureServer();
             if (_localContext != null) throw new InvalidOperationException("仍存在未结束的 NetworkScope Context");
             return RunPhaseForAllAsync(ScopePhase.Prepare, NextRevision(), targetMask, timeoutSeconds, cancellationToken);
         }
@@ -108,7 +107,6 @@ namespace ProjectGame.HotFix.SceneFlow
             float timeoutSeconds, CancellationToken cancellationToken)
         {
             NetworkManager manager = EnsureServer();
-            SceneFlowLocalOperation.ValidateTimeout(timeoutSeconds);
             if (_phaseRunning) throw new InvalidOperationException($"Scope 阶段 {_activePhase} 尚未结束");
             _phaseRunning = true;
             _activePhase = phase;
@@ -333,8 +331,6 @@ namespace ProjectGame.HotFix.SceneFlow
             NetworkManager manager = NetworkManager;
             if (manager == null || !manager.IsServer || !manager.IsListening || !IsSpawned || _lifetime == null)
                 throw new InvalidOperationException("NetworkScope 屏障只能由已 Spawn 的 Server/Host 发起");
-            if (NetworkRuntimeBootstrap.Instance == null || !NetworkRuntimeBootstrap.Instance.IsInitialized)
-                throw new InvalidOperationException("NetworkRuntime 尚未初始化");
             return manager;
         }
 

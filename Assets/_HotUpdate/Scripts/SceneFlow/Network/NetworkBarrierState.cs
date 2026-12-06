@@ -63,7 +63,6 @@ namespace ProjectGame.HotFix.SceneFlow
         /// </summary>
         public async UniTask WaitAsync(NetworkManager networkManager,float timeoutSeconds,CancellationToken cancellationToken)
         {
-            SceneFlowLocalOperation.ValidateTimeout(timeoutSeconds);
             double deadline = _startedAt + timeoutSeconds;
 
             //即使已有失败，也等待其余客户端落定，避免Rollback与尚未结束的Prepare/Load并发

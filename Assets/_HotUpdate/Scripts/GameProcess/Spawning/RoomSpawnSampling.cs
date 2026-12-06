@@ -28,12 +28,7 @@ namespace ProjectGame.HotFix.Gameplay.Spawning
         public RoomSpawnRegion(Transform space, Vector3 localCenter, Vector3 localSize,
             LayerMask probeMask, LayerMask groundMask)
         {
-            Space = space != null ? space : throw new ArgumentNullException(nameof(space));
-            if (!IsPositiveFinite(localSize.x) || !IsPositiveFinite(localSize.y) ||
-                !IsPositiveFinite(localSize.z))
-                throw new ArgumentOutOfRangeException(nameof(localSize));
-            if (probeMask.value == 0) throw new ArgumentException("Spawn ProbeMask 不能为空。", nameof(probeMask));
-            if (groundMask.value == 0) throw new ArgumentException("Spawn GroundMask 不能为空。", nameof(groundMask));
+            Space = space;
             LocalCenter = localCenter;
             LocalSize = localSize;
             ProbeMask = probeMask;
@@ -61,9 +56,6 @@ namespace ProjectGame.HotFix.Gameplay.Spawning
             origin = minimum;
             size = maximum - minimum;
         }
-
-        private static bool IsPositiveFinite(float value) => value > 0f &&
-            !float.IsNaN(value) && !float.IsInfinity(value);
     }
 
     /// <summary>

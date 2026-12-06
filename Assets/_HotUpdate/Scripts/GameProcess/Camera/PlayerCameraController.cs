@@ -628,9 +628,6 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
 
         private void ApplyCinemachineInspectorValues()
         {
-            if (_transposer == null || _composer == null)
-                return;
-
             _transposer.m_BindingMode =
                 CinemachineTransposer.BindingMode.LockToTargetNoRoll;
 
@@ -664,17 +661,9 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
             if (_worldCamera == null)
                 _worldCamera = Camera.main;
 
-            if (_worldCamera == null)
-                throw new InvalidOperationException(
-                    $"{nameof(PlayerCameraController)} 找不到 Main Camera ");
-
             if (_virtualCamera == null)
                 _virtualCamera =
                     GetComponentInChildren<CinemachineVirtualCamera>(true);
-
-            if (_virtualCamera == null)
-                throw new InvalidOperationException(
-                    $"{nameof(PlayerCameraController)} 未绑定 Virtual Camera ");
 
             if (_followPivot == null)
                 _followPivot = CreatePivot("FollowPivot");
@@ -711,9 +700,6 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
 
         private void UpdateAimReferenceCamera()
         {
-            if (_aimReferenceCamera == null)
-                return;
-
             _aimReferenceCamera.CopyFrom(_worldCamera);
             _aimReferenceCamera.enabled = false;
             _aimReferenceCamera.cullingMask = 0;
@@ -746,12 +732,6 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
 
         private void ResolveCinemachinePipeline()
         {
-            if (_worldCamera.GetComponent<CinemachineBrain>() == null)
-            {
-                throw new InvalidOperationException(
-                    "Main Camera 缺少 CinemachineBrain ");
-            }
-
             _transposer =
                 _virtualCamera.GetCinemachineComponent<CinemachineTransposer>();
 
@@ -790,10 +770,7 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
         [ContextMenu("Debug/刷新 Inspector 摄像机参数")]
         private void RefreshCameraFromInspector()
         {
-            if (!IsInitialized ||
-                _virtualCamera == null ||
-                _followPivot == null ||
-                _lookAtPivot == null)
+            if (!IsInitialized)
             {
                 Debug.LogWarning(
                     $"[{nameof(PlayerCameraController)}] 尚未初始化，无法刷新 Inspector 摄像机参数 ",

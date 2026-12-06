@@ -45,7 +45,7 @@ namespace ProjectGame.Bootstrap
             HotUpdateReleaseManifest manifest)
         {
             _endpoint = endpoint;
-            _manifest = manifest ?? HotUpdateReleaseManifest.CreateFallback(endpoint);
+            _manifest = manifest;
         }
     }
 

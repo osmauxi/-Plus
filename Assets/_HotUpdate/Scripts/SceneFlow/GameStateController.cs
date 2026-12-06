@@ -108,18 +108,14 @@ namespace ProjectGame.HotFix.Gameplay.State
         /// 等待状态切换到目标状态 
         /// 主要给流程控制器使用 
         /// </summary>
-        public async UniTask WaitForStateAsync(GameState targetState,CancellationToken cancellationToken) 
-        {
-            await UniTask.WaitUntil(() => _currentState.Value == targetState, cancellationToken : cancellationToken);
-        }
+        public UniTask WaitForStateAsync(GameState targetState, CancellationToken cancellationToken)
+            => UniTask.WaitUntil(() => _currentState.Value == targetState, cancellationToken: cancellationToken);
 
         /// <summary>
         /// 等待状态离开指定状态 
         /// </summary>
-        public async UniTask WaitUntilStateExitAsync(GameState state,CancellationToken cancellationToken)
-        {
-            await UniTask.WaitUntil(() => _currentState.Value != state,cancellationToken: cancellationToken);
-        }
+        public UniTask WaitUntilStateExitAsync(GameState state, CancellationToken cancellationToken)
+            => UniTask.WaitUntil(() => _currentState.Value != state, cancellationToken: cancellationToken);
 
 
         private void PublishInitialState()

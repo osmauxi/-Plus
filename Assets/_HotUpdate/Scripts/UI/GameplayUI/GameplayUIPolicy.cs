@@ -60,17 +60,5 @@ namespace ProjectGame.HotFix.UI.Gameplay
                     throw new ArgumentOutOfRangeException(nameof(id), id, "UI 未定义默认策略");
             }
         }
-        /// <summary>
-        /// 检查可能的逻辑矛盾
-        /// </summary>
-        public void Validate()
-        {
-            if (!Enum.IsDefined(typeof(GameplayUILayer), _layer))
-                throw new InvalidOperationException("UI 层级无效");
-            if (_layer == GameplayUILayer.Hud && (_blocksGameplayInput || _hidesHud))
-                throw new InvalidOperationException("HUD 不能阻塞 Gameplay 输入或隐藏自身层级");
-            if (_layer == GameplayUILayer.Modal && !_blocksGameplayInput)
-                throw new InvalidOperationException("Modal 必须阻塞 Gameplay 输入");
-        }
     }
 }

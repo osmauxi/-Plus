@@ -52,8 +52,8 @@ namespace ProjectGame.HotFix.Gameplay.Network
 
         public NetworkMessageTransport(NetworkManager networkManager, NetworkTransportStats stats)
         {
-            _networkManager = networkManager ?? throw new ArgumentNullException(nameof(networkManager));
-            _stats = stats ?? throw new ArgumentNullException(nameof(stats));
+            _networkManager = networkManager;
+            _stats = stats;
         }
         /// <summary>
         /// 只确认NGO依旧初始化，能够监听消息
@@ -85,7 +85,7 @@ namespace ProjectGame.HotFix.Gameplay.Network
             {
                 foreach (string messageName in _handlers.Keys)
                     messaging.UnregisterNamedMessageHandler(messageName);
-                if (_unnamedHandler != null)
+                if (_unnamedHandler != null || _routedUnnamedHandlers.Count > 0)
                     messaging.OnUnnamedMessage -= DispatchUnnamed;
             }
 
@@ -100,12 +100,8 @@ namespace ProjectGame.HotFix.Gameplay.Network
 
         public void RegisterHandler(string messageName, NetworkMessageHandler handler)
         {
-            EnsureInitialized();
-            ValidateMessageName(messageName);
-
-            if (handler == null)
-                throw new ArgumentNullException(nameof(handler));
-
+            if (!IsInitialized || _networkManager.CustomMessagingManager == null)
+                throw new InvalidOperationException("Gameplay 网络传输层未初始化或消息系统不可用。");
             if (_handlers.ContainsKey(messageName))
                 throw new InvalidOperationException($"Gameplay 网络消息 {messageName} 已经注册。");
 
@@ -126,9 +122,6 @@ namespace ProjectGame.HotFix.Gameplay.Network
 
         public void UnregisterHandler(string messageName)
         {
-            EnsureInitialized();
-            ValidateMessageName(messageName);
-
             if (!_handlers.Remove(messageName))
                 return;
 
@@ -139,35 +132,30 @@ namespace ProjectGame.HotFix.Gameplay.Network
 
         public void RegisterUnnamedHandler(NetworkMessageHandler handler)
         {
-            EnsureInitialized();
-            if (handler == null)
-                throw new ArgumentNullException(nameof(handler));
+            if (!IsInitialized || _networkManager.CustomMessagingManager == null)
+                throw new InvalidOperationException("Gameplay 网络传输层未初始化或消息系统不可用。");
             if (_unnamedHandler != null)
                 throw new InvalidOperationException("Gameplay Unnamed Message 处理器已经注册。");
 
-            bool wasEmpty = _routedUnnamedHandlers.Count == 0;
-            _unnamedHandler = handler;
-            if (wasEmpty)
+            if (_routedUnnamedHandlers.Count == 0)
                 _networkManager.CustomMessagingManager.OnUnnamedMessage += DispatchUnnamed;
+            _unnamedHandler = handler;
         }
 
         public void RegisterUnnamedHandler(byte channel, NetworkMessageHandler handler)
         {
-            EnsureInitialized();
-            if (handler == null)
-                throw new ArgumentNullException(nameof(handler));
+            if (!IsInitialized || _networkManager.CustomMessagingManager == null)
+                throw new InvalidOperationException("Gameplay 网络传输层未初始化或消息系统不可用。");
             if (_routedUnnamedHandlers.ContainsKey(channel))
                 throw new InvalidOperationException($"Gameplay Unnamed Message 通道 {channel} 已经注册。");
 
-            bool wasEmpty = _unnamedHandler == null && _routedUnnamedHandlers.Count == 0;
-            _routedUnnamedHandlers.Add(channel, handler);
-            if (wasEmpty)
+            if (_unnamedHandler == null && _routedUnnamedHandlers.Count == 0)
                 _networkManager.CustomMessagingManager.OnUnnamedMessage += DispatchUnnamed;
+            _routedUnnamedHandlers.Add(channel, handler);
         }
 
         public void UnregisterUnnamedHandler()
         {
-            EnsureInitialized();
             if (_unnamedHandler == null)
                 return;
 
@@ -179,18 +167,17 @@ namespace ProjectGame.HotFix.Gameplay.Network
 
         public void UnregisterUnnamedHandler(byte channel)
         {
-            EnsureInitialized();
-            _routedUnnamedHandlers.Remove(channel);
-            if (_unnamedHandler == null && _routedUnnamedHandlers.Count == 0)
-                _networkManager.CustomMessagingManager.OnUnnamedMessage -= DispatchUnnamed;
+            if (!_routedUnnamedHandlers.Remove(channel))
+                return;
+
+            CustomMessagingManager messaging = _networkManager.CustomMessagingManager;
+            if (messaging != null && _unnamedHandler == null && _routedUnnamedHandlers.Count == 0)
+                messaging.OnUnnamedMessage -= DispatchUnnamed;
         }
 
         public void SendToServer(string messageName,FastBufferWriter writer,NetworkDeliveryClass delivery)
         {
-            EnsureInitialized();
-            ValidateMessageName(messageName);
-
-            if (!_networkManager.IsClient)
+            if (!IsInitialized || !_networkManager.IsClient)
                 return;
 
             using (SendNamedMessageMarker.Auto())
@@ -206,10 +193,7 @@ namespace ProjectGame.HotFix.Gameplay.Network
 
         public void SendToClient(ulong clientId,string messageName,FastBufferWriter writer,NetworkDeliveryClass delivery)
         {
-            EnsureInitialized();
-            ValidateMessageName(messageName);
-
-            if (!_networkManager.IsServer)
+            if (!IsInitialized || !_networkManager.IsServer)
                 return;
 
             using (SendNamedMessageMarker.Auto())
@@ -229,10 +213,7 @@ namespace ProjectGame.HotFix.Gameplay.Network
             FastBufferWriter writer,
             NetworkDeliveryClass delivery)
         {
-            EnsureInitialized();
-            ValidateMessageName(statsName);
-
-            if (!_networkManager.IsServer)
+            if (!IsInitialized || !_networkManager.IsServer)
                 return;
 
             using (SendUnnamedMessageMarker.Auto())
@@ -247,11 +228,7 @@ namespace ProjectGame.HotFix.Gameplay.Network
 
         public void SendToClients(IReadOnlyList<ulong> clientIds, string messageName, FastBufferWriter writer, NetworkDeliveryClass delivery)
         {
-            EnsureInitialized();
-            ValidateMessageName(messageName);
-            if (!_networkManager.IsServer) 
-                return;
-            if (clientIds.Count == 0) 
+            if (!IsInitialized || !_networkManager.IsServer || clientIds.Count == 0)
                 return;
 
             using (SendNamedMessageMarker.Auto())
@@ -268,9 +245,7 @@ namespace ProjectGame.HotFix.Gameplay.Network
             FastBufferWriter writer,
             NetworkDeliveryClass delivery)
         {
-            EnsureInitialized();
-            ValidateMessageName(statsName);
-            if (!_networkManager.IsServer || clientIds.Count == 0)
+            if (!IsInitialized || !_networkManager.IsServer || clientIds.Count == 0)
                 return;
 
             if (clientIds.Count == 1)
@@ -363,12 +338,6 @@ namespace ProjectGame.HotFix.Gameplay.Network
             _unnamedHandler?.Invoke(senderClientId, reader);
         }
 
-        private void EnsureInitialized()
-        {
-            if (!IsInitialized)
-                throw new InvalidOperationException($"{nameof(NetworkMessageTransport)} 尚未初始化。");
-        }
-
         private void RebuildClientLists()
         {
             _connectedClientIds.Clear();
@@ -395,12 +364,6 @@ namespace ProjectGame.HotFix.Gameplay.Network
             _connectedClientIds.Add(clientId);
             if (_networkManager.IsServer && clientId != NetworkManager.ServerClientId)
                 _remoteClientIds.Add(clientId);
-        }
-
-        private static void ValidateMessageName(string messageName)
-        {
-            if (string.IsNullOrWhiteSpace(messageName))
-                throw new ArgumentException("消息名称不能为空。", nameof(messageName));
         }
     }
 }

@@ -86,15 +86,6 @@ namespace ProjectGame.HotFix.Gameplay.Map.Flow
 
             _networkManager = NetworkManager;
             _playerManager = PlayerManager.Instance;
-
-            if (_networkManager == null || !_networkManager.IsListening)
-                throw new InvalidOperationException("RoomFlow 初始化时网络尚未启动。");
-            if (_playerManager == null || !_playerManager.IsInitialized)
-                throw new InvalidOperationException("RoomFlow 必须在 PlayerManager 后初始化。");
-            if (GameNetworkRuntime.Gameplay == null || !GameNetworkRuntime.Gameplay.IsInitialized)
-                throw new InvalidOperationException("RoomFlow 必须在 GameNetworkRuntime 后初始化。");
-
-            ValidateSettings();
             _clock = GameNetworkRuntime.Gameplay.Clock;
             _mapBuiltSubscription = LocalEvents.Subscribe<MapRuntimeBuiltEvent>(HandleMapBuilt);
             _mapClearingSubscription = LocalEvents.Subscribe<MapRuntimeClearingEvent>(HandleMapClearing);
@@ -144,15 +135,6 @@ namespace ProjectGame.HotFix.Gameplay.Map.Flow
             if (_mapVisualBuilder == null) _mapVisualBuilder = GetComponent<MapVisualBuilder>();
             if (_playerSpawnController == null) _playerSpawnController = GetComponent<PlayerSpawnController>();
             if (_battleManager == null) _battleManager = GetComponent<MonsterBattleManager>();
-
-            if (_mapGenerationController == null || !_mapGenerationController.IsInitialized)
-                throw new InvalidOperationException("RoomFlow 必须在 MapGenerationController 后初始化。");
-            if (_mapVisualBuilder == null || !_mapVisualBuilder.IsInitialized)
-                throw new InvalidOperationException("RoomFlow 必须在 MapVisualBuilder 后初始化。");
-            if (_playerSpawnController == null || !_playerSpawnController.IsInitialized)
-                throw new InvalidOperationException("RoomFlow 必须在 PlayerSpawnController 后初始化。");
-            if (_battleManager == null || !_battleManager.IsInitialized)
-                throw new InvalidOperationException("RoomFlow 必须在 MonsterBattleManager 后初始化。");
         }
 
         private void HandleMapBuilt(MapRuntimeBuiltEvent mapEvent)
@@ -191,7 +173,7 @@ namespace ProjectGame.HotFix.Gameplay.Map.Flow
 
         private void HandlePlayerRegistered(PlayerRuntime player)
         {
-            if (!IsServer || _layout == null || player == null || !player.IsSpawned)
+            if (!IsInitialized || !IsServer || !IsSpawned || _layout == null || player == null || !player.IsSpawned)
                 return;
 
             _lastPlayerPositions[player.ClientId] = player.transform.position;
@@ -200,7 +182,7 @@ namespace ProjectGame.HotFix.Gameplay.Map.Flow
 
         private void HandlePlayerUnregistered(PlayerRuntime player)
         {
-            if (!IsServer || player == null)
+            if (!IsInitialized || !IsServer || !IsSpawned || _layout == null || player == null)
                 return;
 
             ulong clientId = player.ClientId;
@@ -213,7 +195,7 @@ namespace ProjectGame.HotFix.Gameplay.Map.Flow
 
         private void HandleTickCompleted(uint _)
         {
-            if (!IsInitialized || !IsServer || _layout == null)
+            if (!IsInitialized || !IsServer || !IsSpawned || _layout == null)
                 return;
 
             IReadOnlyList<PlayerRuntime> players = _playerManager.RuntimePlayers;
@@ -276,9 +258,6 @@ namespace ProjectGame.HotFix.Gameplay.Map.Flow
 
         private void SetPlayerRoomServer(ulong clientId, int roomId, bool allowEncounter)
         {
-            if (!IsServer || _layout == null || !_roomStates.ContainsKey(roomId))
-                return;
-
             int previousRoomId = _playerRooms.TryGetValue(clientId, out int previous) ? previous : -1;
             if (previousRoomId != roomId)
             {
@@ -306,9 +285,6 @@ namespace ProjectGame.HotFix.Gameplay.Map.Flow
 
         private void BeginGathering(int roomId, Vector3 anchor)
         {
-            if (_activeEncounterRoomId >= 0 || _roomStates[roomId] != RoomGameplayState.Dormant)
-                return;
-
             _activeEncounterRoomId = roomId;
             _gatherAnchor = anchor;
             _gatherStartedAt = Time.unscaledTime;
@@ -341,8 +317,7 @@ namespace ProjectGame.HotFix.Gameplay.Map.Flow
 
         private void PullMissingPlayers(bool includeNearby)
         {
-            if (_activeEncounterRoomId < 0 ||
-                !_mapVisualBuilder.TryGetRoom(_activeEncounterRoomId, out RoomViewRuntime targetRoom))
+            if (!_mapVisualBuilder.TryGetRoom(_activeEncounterRoomId, out RoomViewRuntime targetRoom))
                 return;
 
             _warpPlayers.Clear();
@@ -416,7 +391,7 @@ namespace ProjectGame.HotFix.Gameplay.Map.Flow
 
         private void HandleBattleCleared(int roomId)
         {
-            if (!IsServer || roomId != _activeEncounterRoomId) return;
+            if (!IsInitialized || !IsServer || !IsSpawned || roomId != _activeEncounterRoomId) return;
             _mapVisualBuilder.SetRoomConnectionsLocked(roomId, false);
             SetRoomStateServer(roomId, RoomGameplayState.Cleared);
             _activeEncounterRoomId = -1;
@@ -427,7 +402,7 @@ namespace ProjectGame.HotFix.Gameplay.Map.Flow
 
         private void HandleBattleFailed(int roomId, string reason)
         {
-            if (!IsServer || roomId != _activeEncounterRoomId) return;
+            if (!IsInitialized || !IsServer || !IsSpawned || roomId != _activeEncounterRoomId) return;
             FailEncounter(roomId, reason);
         }
 
@@ -468,7 +443,7 @@ namespace ProjectGame.HotFix.Gameplay.Map.Flow
         private int GetGraphDistance(int startRoomId, int targetRoomId)
         {
             if (startRoomId == targetRoomId) return 0;
-            if (_layout == null || !_roomStates.ContainsKey(startRoomId)) return int.MaxValue;
+            if (!_roomStates.ContainsKey(startRoomId)) return int.MaxValue;
 
             _distanceQueue.Clear();
             _distanceByRoom.Clear();
@@ -541,7 +516,6 @@ namespace ProjectGame.HotFix.Gameplay.Map.Flow
 
         private void BroadcastSnapshot()
         {
-            if (!IsServer || _layout == null) return;
             BuildPlayerSnapshotArrays(out ulong[] playerIds, out int[] playerRoomIds);
             ApplySnapshotClientRpc(_generationId, _stateRevision, BuildRoomIdArray(), BuildRoomStateArray(),
                 BuildVisitedArray(), playerIds, playerRoomIds);
@@ -597,8 +571,6 @@ namespace ProjectGame.HotFix.Gameplay.Map.Flow
             int[] visitedRoomIds, ulong[] playerIds, int[] playerRoomIds, ClientRpcParams rpcParams = default)
         {
             if (IsServer || _layout == null || generationId != _generationId || revision < _lastAppliedRevision)
-                return;
-            if (roomIds.Length != states.Length || playerIds.Length != playerRoomIds.Length)
                 return;
 
             _lastAppliedRevision = revision;
@@ -704,20 +676,17 @@ namespace ProjectGame.HotFix.Gameplay.Map.Flow
             _mapBuiltSubscription = null;
             _mapClearingSubscription = null;
 
-            if (_networkManager != null && _networkManager.IsServer)
+            if (_clock != null)
+                _clock.Unsubscribe(GameplayTickPhase.PostSimulation, HandleTickCompleted);
+            if (_playerManager != null)
             {
-                if (_clock != null)
-                    _clock.Unsubscribe(GameplayTickPhase.PostSimulation, HandleTickCompleted);
-                if (_playerManager != null)
-                {
-                    _playerManager.PlayerRegistered -= HandlePlayerRegistered;
-                    _playerManager.PlayerUnregistered -= HandlePlayerUnregistered;
-                }
-                if (_battleManager != null)
-                {
-                    _battleManager.RoomBattleCleared -= HandleBattleCleared;
-                    _battleManager.RoomBattleFailed -= HandleBattleFailed;
-                }
+                _playerManager.PlayerRegistered -= HandlePlayerRegistered;
+                _playerManager.PlayerUnregistered -= HandlePlayerUnregistered;
+            }
+            if (_battleManager != null)
+            {
+                _battleManager.RoomBattleCleared -= HandleBattleCleared;
+                _battleManager.RoomBattleFailed -= HandleBattleFailed;
             }
 
             ResetMapState(true);
@@ -726,16 +695,6 @@ namespace ProjectGame.HotFix.Gameplay.Map.Flow
             _clock = null;
             IsInitialized = false;
             return UniTask.CompletedTask;
-        }
-
-        private void ValidateSettings()
-        {
-            if (_gatherTimeoutSeconds <= 0f || _immediateWarpGraphDistance < 1 ||
-                _gatherWarpRadius < 0.5f || _gatherWarpMinimumSpacing < 0f ||
-                _gatherSpawnAttemptsPerPoint < 1 || _playerGroundOffset < 0f ||
-                _baseCombatBudget < 0 || _budgetPerLevel < 0 || _bossBudgetMultiplier < 1f ||
-                _baseMaxActiveMonsters < 1 || _extraActivePerAdditionalPlayer < 0)
-                throw new InvalidOperationException("RoomFlow 配置非法。");
         }
 
         private static bool IsEncounterRoom(RoomType roomType) =>

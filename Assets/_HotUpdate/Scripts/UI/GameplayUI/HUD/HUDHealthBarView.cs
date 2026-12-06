@@ -17,9 +17,9 @@ namespace ProjectGame.HotFix.UI.Gameplay.HUD
         private string _lastPlayerName;
         private int _lastCurrentHealth, _lastMaxHealth, _lastCurrentShield, _lastMaxShield;
         private bool _numbersInitialized;
-        public float HealthFill { get => _healthFill.fillAmount; set => _healthFill.fillAmount = Mathf.Clamp01(value); }
-        public float BufferFill { get => _bufferFill.fillAmount; set => _bufferFill.fillAmount = Mathf.Clamp01(value); }
-        public float ShieldFill { get => _shieldFill.fillAmount; set => _shieldFill.fillAmount = Mathf.Clamp01(value); }
+        public float HealthFill { get => _healthFill.fillAmount; set => _healthFill.fillAmount = value; }
+        public float BufferFill { get => _bufferFill.fillAmount; set => _bufferFill.fillAmount = value; }
+        public float ShieldFill { get => _shieldFill.fillAmount; set => _shieldFill.fillAmount = value; }
 
         public void SetIdentity(string playerName)
         {

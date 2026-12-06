@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ProjectGame.AOT.Voice;
 using ProjectGame.HotFix.Settings;
 using ProjectGame.HotFix.Voice.Network;
 using Unity.Netcode;
@@ -57,7 +58,7 @@ namespace ProjectGame.HotFix.Voice
         private NetworkManager _networkManager;
         private VoiceCapture _capture;
         private VoiceNetworkTransport _transport;
-        private VoiceOpusEncoder _encoder;
+        private OpusNativeEncoder _encoder;
         private float[] _captureFrame;
         private byte[] _encodedPacket;
         private ushort _sendSequence;
@@ -98,7 +99,7 @@ namespace ProjectGame.HotFix.Voice
             float now = Time.unscaledTime;
             UpdateRemoteActivities(now);
 
-            if (!_localConnected || !_capture.IsRecording || _transport == null)
+            if (!_localConnected || !_capture.IsRecording)
                 return;
 
             bool microphoneOpen =
@@ -113,7 +114,7 @@ namespace ProjectGame.HotFix.Voice
 
             if (hasFrame && microphoneOpen)
             {
-                if (IsSpeaking(_captureFrame, VoiceCapture.FrameSamples))
+                if (_capture.LastOutputRms >= _speakingThreshold)
                     _localSpeakingUntil = now + _speakingHoldSeconds;
 
                 // 静音时不编码、不发送音频包；保留短暂尾音避免截断词尾。
@@ -268,8 +269,6 @@ namespace ProjectGame.HotFix.Voice
                 return;
 
             _localConnected = true;
-            EnsureTransport();
-            _transport.RegisterForCurrentRole();
             EnsureEncoder();
 
             if (_capture.StartCapture())
@@ -311,8 +310,13 @@ namespace ProjectGame.HotFix.Voice
                 return;
 
             _captureFrame = new float[VoiceCapture.FrameSamples];
-            _encodedPacket = new byte[VoiceOpusEncoder.MaxPacketBytes];
-            _encoder = new VoiceOpusEncoder(_captureFrame, _encodedPacket);
+            _encodedPacket = new byte[VoiceNetworkTransport.MaxPacketBytes];
+            _encoder = new OpusNativeEncoder(
+                VoiceCapture.SampleRate,
+                VoiceCapture.FrameSamples,
+                _captureFrame,
+                _encodedPacket);
+            Debug.Log("[Voice] Opus 编码器后端：Native libopus 1.5.2 (AOT)");
         }
 
         private void HandleVoiceReceived(
@@ -321,10 +325,6 @@ namespace ProjectGame.HotFix.Voice
             byte[] opusData,
             int opusLength)
         {
-            if (_networkManager.IsClient &&
-                speakerClientId == _networkManager.LocalClientId)
-                return;
-
             if (!_receiveChannels.TryGetValue(
                     speakerClientId,
                     out ReceiveChannel channel))
@@ -354,7 +354,6 @@ namespace ProjectGame.HotFix.Voice
                         : VoiceActivityState.Open);
             }
 
-            UpdateSpatialMode(speakerClientId, channel.Speaker);
             channel.Speaker.PushPcm(channel.DecodeBuffer, sampleCount);
         }
 
@@ -362,10 +361,6 @@ namespace ProjectGame.HotFix.Voice
             ulong speakerClientId,
             bool microphoneOpen)
         {
-            if (_networkManager.IsClient &&
-                speakerClientId == _networkManager.LocalClientId)
-                return;
-
             RemoteVoiceState remoteState = GetRemoteVoiceState(speakerClientId);
             remoteState.MicrophoneOpen = microphoneOpen;
             remoteState.LastStateTime = Time.unscaledTime;
@@ -401,26 +396,17 @@ namespace ProjectGame.HotFix.Voice
 
             VoiceSpeaker speaker = speakerObject.AddComponent<VoiceSpeaker>();
             speaker.ConfigureDistances(_minDistance, _maxDistance);
-            speaker.Set2D();
-
-            return new ReceiveChannel(speaker);
-        }
-
-        private void UpdateSpatialMode(
-            ulong speakerClientId,
-            VoiceSpeaker speaker)
-        {
-            if (_gameplayAnchors.TryGetValue(
-                    speakerClientId,
-                    out Transform target) &&
+            if (_gameplayAnchors.TryGetValue(clientId, out Transform target) &&
                 target != null)
             {
                 speaker.Set3DTarget(target);
-                return;
+            }
+            else
+            {
+                speaker.Set2D();
             }
 
-            // Lobby 不考虑距离，始终使用 2D 声音。
-            speaker.Set2D();
+            return new ReceiveChannel(speaker);
         }
 
         private void RemoveReceiveChannel(ulong clientId)
@@ -494,12 +480,15 @@ namespace ProjectGame.HotFix.Voice
 
             public readonly float[] DecodeBuffer =
                 new float[VoiceCapture.FrameSamples];
-            public readonly VoiceOpusDecoder Decoder;
+            public readonly OpusNativeDecoder Decoder;
             public readonly VoiceSpeaker Speaker;
 
             public ReceiveChannel(VoiceSpeaker speaker)
             {
-                Decoder = new VoiceOpusDecoder(DecodeBuffer);
+                Decoder = new OpusNativeDecoder(
+                    VoiceCapture.SampleRate,
+                    VoiceCapture.FrameSamples,
+                    DecodeBuffer);
                 Speaker = speaker;
             }
 

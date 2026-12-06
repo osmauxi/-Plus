@@ -5,8 +5,8 @@ using UnityEngine;
 namespace ProjectGame.HotFix.Gameplay.Map.Generation
 {
     /// <summary>
-    /// 一个未选择视觉模板的房间定义 
-    /// 这是不可变生成数据，不保存IsCleared、IsDiscovered等运行时状态 
+    /// 一个未选择视觉模板的房间定义
+    /// 这是不可变生成数据，不保存IsCleared、IsDiscovered等运行时状态
     /// </summary>
     public readonly struct MapRoomDefinition
     {
@@ -27,10 +27,10 @@ namespace ProjectGame.HotFix.Gameplay.Map.Generation
     }
 
     /// <summary>
-    /// 两个房间之间的一条逻辑连接 
+    /// 两个房间之间的一条逻辑连接
     ///
     /// 这里暂时不指定门口或走廊模板，
-    /// 那些信息由后续 MapVisualBuilder 根据具体房间资源决定 
+    /// 那些信息由后续 MapVisualBuilder 根据具体房间资源决定
     /// </summary>
     public readonly struct MapConnectionDefinition
     {
@@ -40,9 +40,6 @@ namespace ProjectGame.HotFix.Gameplay.Map.Generation
 
         public MapConnectionDefinition(int connectionId, int roomAId, int roomBId)
         {
-            if (roomAId == roomBId)
-                throw new ArgumentException("房间不能连接到自己 ");
-
             ConnectionId = connectionId;
             RoomAId = roomAId;
             RoomBId = roomBId;
@@ -61,7 +58,7 @@ namespace ProjectGame.HotFix.Gameplay.Map.Generation
     }
 
     /// <summary>
-    /// 一层地图的完整、不可变布局结果 
+    /// 一层地图的完整、不可变布局结果
     /// </summary>
     public sealed class MapLayout
     {
@@ -84,25 +81,16 @@ namespace ProjectGame.HotFix.Gameplay.Map.Generation
 
         public MapLayout
             (
-            int seed, 
-            int generationAttempt, 
-            MapLayoutStrategyType strategyType, 
+            int seed,
+            int generationAttempt,
+            MapLayoutStrategyType strategyType,
             int strategyVersion,
             float roomScale,
-            int startRoomId, 
-            int bossRoomId, IReadOnlyList<MapRoomDefinition> rooms, 
+            int startRoomId,
+            int bossRoomId, IReadOnlyList<MapRoomDefinition> rooms,
             IReadOnlyList<MapConnectionDefinition> connections
             )
         {
-            if (rooms == null || rooms.Count == 0)
-                throw new ArgumentException("地图至少需要一个房间 ", nameof(rooms));
-
-            if (connections == null)
-                throw new ArgumentNullException(nameof(connections));
-
-            if (roomScale <= 0f || float.IsNaN(roomScale) || float.IsInfinity(roomScale))
-                throw new ArgumentOutOfRangeException(nameof(roomScale), "房间缩放必须是大于 0 的有限数值 ");
-
             Seed = seed;
             GenerationAttempt = generationAttempt;
             StrategyType = strategyType;
@@ -114,25 +102,15 @@ namespace ProjectGame.HotFix.Gameplay.Map.Generation
             _rooms = new MapRoomDefinition[rooms.Count];
             _connections = new MapConnectionDefinition[connections.Count];
 
-            //阅读生成的rooms列表，构建房间ID索引，并检查重复ID
             for (int i = 0; i < rooms.Count; i++)
             {
                 MapRoomDefinition room = rooms[i];
-
-                if (!_roomsById.TryAdd(room.RoomId, room))
-                    throw new InvalidOperationException($"地图中存在重复 RoomId：{room.RoomId}");
-
+                _roomsById.Add(room.RoomId, room);
                 _rooms[i] = room;
             }
 
             for (int i = 0; i < connections.Count; i++)
                 _connections[i] = connections[i];
-
-            if (!_roomsById.ContainsKey(StartRoomId))
-                throw new InvalidOperationException($"找不到起点房间：{StartRoomId}");
-
-            if (!_roomsById.ContainsKey(BossRoomId))
-                throw new InvalidOperationException($"找不到 Boss 房间：{BossRoomId}");
 
             BuildNeighborLookup();
         }
@@ -154,21 +132,15 @@ namespace ProjectGame.HotFix.Gameplay.Map.Generation
             foreach (int roomId in _roomsById.Keys)
                 temporaryLookup.Add(roomId, new List<int>());
 
-            //_connections包括所有房间之间的连接，遍历它们并填充邻居列表
             for (int i = 0; i < _connections.Length; i++)
             {
                 MapConnectionDefinition connection = _connections[i];
-
-                if (!temporaryLookup.ContainsKey(connection.RoomAId) || !temporaryLookup.ContainsKey(connection.RoomBId))
-                    throw new InvalidOperationException($"Connection {connection.ConnectionId} 引用了不存在的房间 ");
-
                 temporaryLookup[connection.RoomAId].Add(connection.RoomBId);
                 temporaryLookup[connection.RoomBId].Add(connection.RoomAId);
             }
 
             foreach (KeyValuePair<int, List<int>> pair in temporaryLookup)
             {
-                //对每个房间的邻居列表进行排序，以便在后续使用中保持一致性
                 pair.Value.Sort();
                 _neighborsByRoomId.Add(pair.Key, pair.Value.ToArray());
             }

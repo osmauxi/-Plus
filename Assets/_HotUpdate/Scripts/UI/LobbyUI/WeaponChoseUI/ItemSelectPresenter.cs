@@ -123,14 +123,6 @@ namespace ProjectGame.HotFix.UI.Lobby
         }
 
         /// <summary>
-        /// 完成基类启动流程 
-        /// </summary>
-        protected override void Start()
-        {
-            base.Start();
-        }
-
-        /// <summary>
         /// 按当前玩家和分类重新渲染全部选择界面状态 
         /// </summary>
         protected override void RenderView()
@@ -217,32 +209,15 @@ namespace ProjectGame.HotFix.UI.Lobby
         /// </summary>
         private int GetSelectedId(ItemCategory category)
         {
-            if (_isReadonly)
-            {
-                return GetReadonlySelectedId(category);
-            }
-
-            LobbyPlayerState player = LobbyUIManager.Instance.OverviewCoordinator.LocalPlayerData;
+            LobbyPlayerState player = _isReadonly
+                ? _readonlyPlayerData
+                : LobbyUIManager.Instance.OverviewCoordinator.LocalPlayerData;
             return category switch
             {
                 ItemCategory.Skin => player.CharacterId,
                 ItemCategory.Weapon => player.WeaponId,
                 ItemCategory.Item => player.ItemId,
                 _ => player.WeaponId
-            };
-        }
-
-        /// <summary>
-        /// 取得只读玩家在指定分类下已装备的配置 ID 
-        /// </summary>
-        private int GetReadonlySelectedId(ItemCategory category)
-        {
-            return category switch
-            {
-                ItemCategory.Skin => _readonlyPlayerData.CharacterId,
-                ItemCategory.Weapon => _readonlyPlayerData.WeaponId,
-                ItemCategory.Item => _readonlyPlayerData.ItemId,
-                _ => _readonlyPlayerData.WeaponId
             };
         }
 

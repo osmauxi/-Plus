@@ -26,7 +26,6 @@ namespace ProjectGame.HotFix.SceneFlow
 
         public async UniTask RunAsync(Func<CancellationToken, UniTask> operation,float timeoutSeconds, CancellationToken cancellationToken)
         {
-            ValidateTimeout(timeoutSeconds);
             cancellationToken.ThrowIfCancellationRequested();
             //只允许一个受理的场景切换操作
             if (IsRunning)
@@ -84,7 +83,6 @@ namespace ProjectGame.HotFix.SceneFlow
         /// </summary>
         internal static async UniTask WaitAsync(Func<bool> condition, float timeoutSeconds,string message, CancellationToken cancellationToken)
         {
-            ValidateTimeout(timeoutSeconds);
             double deadline = Time.realtimeSinceStartupAsDouble + timeoutSeconds;
             while (true)
             {
@@ -95,12 +93,6 @@ namespace ProjectGame.HotFix.SceneFlow
                     throw new TimeoutException(message);
                 await UniTask.Yield(PlayerLoopTiming.Update, cancellationToken);
             }
-        }
-
-        internal static void ValidateTimeout(float timeoutSeconds)
-        {
-            if (float.IsNaN(timeoutSeconds) || float.IsInfinity(timeoutSeconds) || timeoutSeconds <= 0)
-                throw new ArgumentOutOfRangeException(nameof(timeoutSeconds));
         }
     }
 }

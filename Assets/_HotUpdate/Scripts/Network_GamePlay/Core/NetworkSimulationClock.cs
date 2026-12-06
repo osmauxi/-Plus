@@ -49,25 +49,8 @@ namespace ProjectGame.HotFix.Gameplay.Network
         /// <summary>启动时对齐的服务器 Tick，之后随本地节拍推进；不是持续网络对时结果。</summary>
         public uint EstimatedServerTick { get; private set; }
 
-        /// <summary>旧入口：等价于 ActorSimulation。新系统应显式订阅阶段。</summary>
-        public event Action<uint> TickAdvanced
-        {
-            add => Subscribe(GameplayTickPhase.ActorSimulation, value);
-            remove => Unsubscribe(GameplayTickPhase.ActorSimulation, value);
-        }
-
-        /// <summary>旧入口：等价于 Completed。新系统应显式订阅阶段。</summary>
-        public event Action<uint> TickCompleted
-        {
-            add => Subscribe(GameplayTickPhase.Completed, value);
-            remove => Unsubscribe(GameplayTickPhase.Completed, value);
-        }
-
         public NetworkSimulationClock(int tickRate)
         {
-            if (tickRate <= 0)
-                throw new ArgumentOutOfRangeException(nameof(tickRate), tickRate, "TickRate 必须大于 0。");
-
             TickRate = tickRate;
             TickDeltaTime = 1f / tickRate;
         }
@@ -87,12 +70,7 @@ namespace ProjectGame.HotFix.Gameplay.Network
 
         /// <summary>按 Gameplay 频率换算时间锚点；保留负时间及 uint 回绕语义。</summary>
         public uint GetTickAtTime(double timeSeconds)
-        {
-            if (double.IsNaN(timeSeconds) || double.IsInfinity(timeSeconds))
-                throw new ArgumentOutOfRangeException(nameof(timeSeconds));
-
-            return unchecked((uint)checked((long)Math.Floor(timeSeconds * TickRate)));
-        }
+            => unchecked((uint)(long)Math.Floor(timeSeconds * TickRate));
 
         /// <summary>
         /// 推进并派发一个全局 Gameplay Tick。

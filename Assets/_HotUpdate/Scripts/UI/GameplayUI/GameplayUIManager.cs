@@ -18,10 +18,6 @@ namespace ProjectGame.HotFix.UI.Gameplay
     {
         public static GameplayUIManager Instance { get; private set; }
 
-        [Header("场景 UI 根节点（模块 View 必须挂在所属层下）")]
-        [SerializeField] private RectTransform _hudRoot;
-        [SerializeField] private RectTransform _screenRoot;
-        [SerializeField] private RectTransform _modalRoot;
         [SerializeField] private InputSystemUIInputModule _inputModule;
         [Header("只注册具体模块 Presenter；空列表可作为场景框架运行")]
         [SerializeField] private BaseGameplayPresenter[] _presenters = Array.Empty<BaseGameplayPresenter>();
@@ -75,103 +71,49 @@ namespace ProjectGame.HotFix.UI.Gameplay
         private void Start()
         {
             _started = true;
-            if (!IsInitialized && enabled) 
-                InitializeScene();
+            if (!IsInitialized && enabled)
+                Initialize(_presenters);
         }
 
         private void OnEnable()
         {
-            if (_started && !IsInitialized && Instance == this) InitializeScene();
-        }
-
-        private void InitializeScene()
-        {
-            try 
-            {
-                Initialize(_presenters); 
-            }
-            catch (Exception exception)
-            {
-                Debug.LogException(exception, this);
-                enabled = false;
-            }
+            if (_started && !IsInitialized && Instance == this)
+                Initialize(_presenters);
         }
 
         /// <summary>
-        /// UI页面初始化入口，一次性完成所有面板的注册和初始化    
+        /// UI页面初始化入口，一次性完成所有面板的注册和初始化
         /// </summary>
         public void Initialize(IEnumerable<IGameplayUIPresenter> presenters, InputManager inputManager = null)
         {
-            if (IsInitialized) 
+            if (IsInitialized)
                 return;
-            if (presenters == null) 
-                throw new ArgumentNullException(nameof(presenters));
-            try
-            {
-                //读取所有P层和对应Policy缓存进entries
-                foreach (IGameplayUIPresenter presenter in presenters)
-                {
-                    if (presenter == null || (presenter is UnityEngine.Object obj && obj == null))
-                        throw new InvalidOperationException("Gameplay UI 注册列表包含空引用");
-                    if (presenter.Id == GameplayUIId.None ||
-                        !Enum.IsDefined(typeof(GameplayUIId), presenter.Id))
-                        throw new InvalidOperationException($"Gameplay UI 标识无效：{presenter.Id}");
-                    if (_entries.ContainsKey(presenter.Id))
-                        throw new InvalidOperationException($"重复 Gameplay UI 标识：{presenter.Id}");
-                    GameplayUIPolicy policy = presenter.Policy;
-                    policy.Validate();
-                    ValidateViewRoot(presenter, policy.Layer);
-                    _entries.Add(presenter.Id, new Entry(presenter, policy));
-                }
-                //IGameplayUINavigation就是UIManager自己
-                foreach (Entry entry in _entries.Values) 
-                    entry.Presenter.Initialize(this);
-                //初始化InputBridge
-                _explicitInput = inputManager;
-                _inputBridge = new GameplayUIInputBridge(_inputModule);
-                _inputBridge.Bind(inputManager != null ? inputManager : InputManager.Instance);
-                //注册观察者总线，_subscriptions管理所有事件的Dispose
-                _subscriptions = new EventSubscriptionGroup();
-                _subscriptions.Add(LocalEvents.Subscribe<GameplayUIRequest>(HandleRequest));
-                _subscriptions.Add(LocalEvents.Subscribe<GameStateChangedEvent>(HandleGameState));
-                IsInitialized = true;
-                SetGameplayActive(GameStateController.Instance != null && GameStateController.Instance.IsPlaying);
-            }
-            catch 
-            {
-                Shutdown(); 
-                throw; 
-            }
-        }
-        /// <summary>
-        /// 检查View是否在正确的层级
-        /// </summary>
-        private void ValidateViewRoot(IGameplayUIPresenter presenter, GameplayUILayer layer)
-        {
-            if (!(presenter is BaseGameplayPresenter component)) 
-                return;
-            Transform root = layer == GameplayUILayer.Hud ? _hudRoot :
-                layer == GameplayUILayer.Screen ? _screenRoot : _modalRoot;
-            if (component.ViewRoot == null)
-                throw new InvalidOperationException($"{component.name} ({presenter.Id}) 未绑定 View");
-            if (root != null && !component.ViewRoot.IsChildOf(root))
-                throw new InvalidOperationException($"{component.name} 的 View 必须位于 {root.name} 层级下");
+
+            //读取所有P层和对应Policy缓存进entries
+            foreach (IGameplayUIPresenter presenter in presenters)
+                _entries.Add(presenter.Id, new Entry(presenter, presenter.Policy));
+
+            //IGameplayUINavigation就是UIManager自己
+            foreach (Entry entry in _entries.Values)
+                entry.Presenter.Initialize(this);
+
+            //初始化InputBridge
+            _explicitInput = inputManager;
+            _inputBridge = new GameplayUIInputBridge(_inputModule);
+            _inputBridge.Bind(inputManager != null ? inputManager : InputManager.Instance);
+
+            //注册观察者总线，_subscriptions管理所有事件的Dispose
+            _subscriptions = new EventSubscriptionGroup();
+            _subscriptions.Add(LocalEvents.Subscribe<GameplayUIRequest>(HandleRequest));
+            _subscriptions.Add(LocalEvents.Subscribe<GameStateChangedEvent>(HandleGameState));
+            IsInitialized = true;
+            SetGameplayActive(GameStateController.Instance != null && GameStateController.Instance.IsPlaying);
         }
 
         private void LateUpdate()
         {
-            if (!IsInitialized) 
-                return;
-            try 
-            {
-                UpdateInput(); 
-            }
-            catch (Exception exception)
-            {
-                Debug.LogException(exception, this);
-                Shutdown();
-                enabled = false;
-            }
+            if (IsInitialized)
+                UpdateInput();
         }
 
         private void UpdateInput()
@@ -182,12 +124,12 @@ namespace ProjectGame.HotFix.UI.Gameplay
             _inputBridge.Bind(input);
             _inputBridge.SetBlocked(HasInputBlocker());
             //强制触发一次Reconcile，主要是检测Input状态改变导致的转换
-            if (_lastCanNavigate != _inputBridge.CanNavigate) 
+            if (_lastCanNavigate != _inputBridge.CanNavigate)
                 Enqueue(() => { });
-            if (!IsGameplayActive || !_inputBridge.CanNavigate) 
+            if (!IsGameplayActive || !_inputBridge.CanNavigate)
                 return;
             //在同一次输入更新里只消费一种导航，防止按键把打开和关闭连做两次。
-            if (input.MenuBackPressedThisFrame) 
+            if (input.MenuBackPressedThisFrame)
                 TryNavigateBack();
             //如果当前没有Modal，且没有Screen/当前Screen允许离开，那么允许Toggle
             else if (input.PlayerStatusPressedThisFrame && TopModal == GameplayUIId.None &&
@@ -203,11 +145,11 @@ namespace ProjectGame.HotFix.UI.Gameplay
         /// </summary>
         public void SetGameplayActive(bool active)
         {
-            if (!IsInitialized) 
+            if (!IsInitialized)
                 return;
             Enqueue(() =>
             {
-                if (IsGameplayActive == active) 
+                if (IsGameplayActive == active)
                     return;
                 IsGameplayActive = active;
                 //清空状态之后打开初始HUD
@@ -235,10 +177,10 @@ namespace ProjectGame.HotFix.UI.Gameplay
         /// </summary>
         public bool Show(GameplayUIId id)
         {
-            //检查两次Open，第一次判定请求现在是否合法，因为Enqueue会进队列等执行，所以内部也进行一次判定
-            if (!CanOpen(id)) 
+            if (!CanOpen(id))
                 return false;
-            return Enqueue(() => { if (CanOpen(id)) OpenInternal(id); });
+            Enqueue(() => { if (CanOpen(id)) OpenInternal(id); });
+            return true;
         }
 
         /// <summary>
@@ -246,9 +188,10 @@ namespace ProjectGame.HotFix.UI.Gameplay
         /// </summary>
         public bool Hide(GameplayUIId id)
         {
-            if (!IsInitialized || !_entries.ContainsKey(id)) 
+            if (!IsInitialized || !_entries.ContainsKey(id))
                 return false;
-            return Enqueue(() => CloseInternal(id));
+            Enqueue(() => CloseInternal(id));
+            return true;
         }
 
         /// <summary>
@@ -256,27 +199,29 @@ namespace ProjectGame.HotFix.UI.Gameplay
         /// </summary>
         public bool Toggle(GameplayUIId id)
         {
-            if (!IsInitialized || !_entries.TryGetValue(id, out Entry entry)) 
+            if (!IsInitialized || !_entries.TryGetValue(id, out Entry entry))
                 return false;
-            if (_open.Contains(id) && !entry.Policy.CanCloseOnBack) 
+            bool isOpen = _open.Contains(id);
+            if (isOpen ? !entry.Policy.CanCloseOnBack : !CanOpen(id))
                 return false;
-            if (!_open.Contains(id) && !CanOpen(id)) 
-                return false;
-            return Enqueue(() =>
+            Enqueue(() =>
             {
                 if (_open.Contains(id))
                 {
-                    if (entry.Policy.CanCloseOnBack) 
+                    if (_entries[id].Policy.CanCloseOnBack)
                         CloseInternal(id);
                 }
-                else if (CanOpen(id)) 
+                else if (CanOpen(id))
+                {
                     OpenInternal(id);
+                }
             });
+            return true;
         }
 
         public bool TryNavigateBack()
         {
-            if (!IsInitialized || !IsGameplayActive) 
+            if (!IsInitialized || !IsGameplayActive)
                 return false;
             bool handled = false;
             bool deferred = _busy;
@@ -304,6 +249,7 @@ namespace ProjectGame.HotFix.UI.Gameplay
             });
             return deferred || handled;
         }
+
         /// <summary>
         /// 只关闭当前最上层页面
         /// </summary>
@@ -311,37 +257,46 @@ namespace ProjectGame.HotFix.UI.Gameplay
         {
             if (!IsInitialized || TopUI == GameplayUIId.None || !_entries[TopUI].Policy.CanCloseOnBack)
                 return false;
-            return Enqueue(() =>
+            Enqueue(() =>
             {
-                if (TopUI != GameplayUIId.None && _entries[TopUI].Policy.CanCloseOnBack)
-                    CloseInternal(TopUI);
+                GameplayUIId top = TopUI;
+                if (top != GameplayUIId.None && _entries[top].Policy.CanCloseOnBack)
+                    CloseInternal(top);
             });
+            return true;
         }
 
         /// <summary>
         /// 关闭所有Screen和Modal，保留调用方对 HUD 的显隐选择。
         /// </summary>
         public bool CloseAllScreens()
-            => IsInitialized && Enqueue(CloseScreensInternal);
+        {
+            if (!IsInitialized)
+                return false;
+            Enqueue(CloseScreensInternal);
+            return true;
+        }
+
         /// <summary>
         /// 将当前UI收回到HUD
         /// </summary>
         public bool ResetToGameplay()
         {
-            if (!IsInitialized || !IsGameplayActive) 
+            if (!IsInitialized || !IsGameplayActive)
                 return false;
-            return Enqueue(() =>
+            Enqueue(() =>
             {
                 CloseScreensInternal();
-                if (_entries.ContainsKey(GameplayUIId.GameplayHUD)) 
+                if (_entries.ContainsKey(GameplayUIId.GameplayHUD))
                     OpenInternal(GameplayUIId.GameplayHUD);
             });
+            return true;
         }
 
         private bool CanOpen(GameplayUIId id)
         {
             //Manager必须初始化，比如进入Gameplay阶段，页面必须已注册
-            if (!IsInitialized || !IsGameplayActive || !_entries.TryGetValue(id, out Entry entry)) 
+            if (!IsInitialized || !IsGameplayActive || !_entries.TryGetValue(id, out Entry entry))
                 return false;
             //如果页面不阻挡输入则允许，阻挡需要确保Input当前可以被接管
             return !entry.Policy.BlocksGameplayInput || (_inputBridge != null && _inputBridge.CanNavigate);
@@ -349,13 +304,13 @@ namespace ProjectGame.HotFix.UI.Gameplay
 
         private void OpenInternal(GameplayUIId id)
         {
-            if (!_open.Add(id)) 
+            if (!_open.Add(id))
                 return;
             //根据Layer加入对应的Stack
             GameplayUILayer layer = _entries[id].Policy.Layer;
-            if (layer == GameplayUILayer.Screen) 
+            if (layer == GameplayUILayer.Screen)
                 _screens.Add(id);
-            if (layer == GameplayUILayer.Modal) 
+            if (layer == GameplayUILayer.Modal)
                 _modals.Add(id);
         }
 
@@ -365,28 +320,30 @@ namespace ProjectGame.HotFix.UI.Gameplay
             _screens.Remove(id);
             _modals.Remove(id);
         }
+
         /// <summary>
         /// 一次性清空所有Screen和Modal
         /// </summary>
         private void CloseScreensInternal()
         {
-            foreach (GameplayUIId id in _screens) 
+            foreach (GameplayUIId id in _screens)
                 _open.Remove(id);
-            foreach (GameplayUIId id in _modals) 
+            foreach (GameplayUIId id in _modals)
                 _open.Remove(id);
             _screens.Clear();
             _modals.Clear();
         }
+
         /// <summary>
         /// 关键方法，把所有UI状态修改串行化，并保证每次修改之后统一执行一次Reconcile
         /// 一个UI切换可能会触发回调进行其他页面切换，所以这里必须用队列保持秩序
         /// 不然会出现这个切换没有完成就在跑下一个的情况
         /// </summary>
-        private bool Enqueue(Action command)
+        private void Enqueue(Action command)
         {
             _commands.Enqueue(command);
-            if (_busy) 
-                return true;
+            if (_busy)
+                return;
             _busy = true;
             try
             {
@@ -394,7 +351,10 @@ namespace ProjectGame.HotFix.UI.Gameplay
                 while (_commands.Count > 0 && IsInitialized)
                 {
                     if (--remaining < 0)
-                        throw new InvalidOperationException("UI 导航回调形成循环，已关闭管理器以释放输入");
+                    {
+                        _commands.Clear();
+                        throw new InvalidOperationException("GameplayUIManager 命令队列超出最大迭代上限，疑似循环重入。");
+                    }
                     //比较更新前previousTop与更新后来判定是否触发TopChanged
                     GameplayUIId previousTop = TopUI;
                     _commands.Dequeue().Invoke();
@@ -406,19 +366,18 @@ namespace ProjectGame.HotFix.UI.Gameplay
                         LocalEvents.Publish(change);
                     }
                 }
-                return true;
             }
-            catch (Exception exception)
+            catch
             {
-                Debug.LogException(exception, this);
-                Shutdown();
-                return false;
+                _commands.Clear();
+                throw;
             }
-            finally 
+            finally
             {
-                _busy = false; 
+                _busy = false;
             }
         }
+
         /// <summary>
         /// 核心方法，OpenInternal等方法都只是在逻辑上修改，就是为了把实际修改集中到这里
         /// 根据当前完整逻辑状态，重新计算所有P层最终应该处于什么状态
@@ -480,7 +439,7 @@ namespace ProjectGame.HotFix.UI.Gameplay
             if (!IsGameplayActive)
                 return false;
             foreach (GameplayUIId id in _open)
-                if (_entries[id].Policy.BlocksGameplayInput) 
+                if (_entries[id].Policy.BlocksGameplayInput)
                     return true;
             return false;
         }
@@ -499,7 +458,7 @@ namespace ProjectGame.HotFix.UI.Gameplay
             }
         }
 
-        /// <summary>幂等释放。即使模块清理失败也继续释放其他模块、订阅与输入句柄。</summary>
+        /// <summary>幂等释放。</summary>
         public void Shutdown()
         {
             IsInitialized = IsGameplayActive = false;
@@ -507,10 +466,7 @@ namespace ProjectGame.HotFix.UI.Gameplay
             _subscriptions?.Dispose();
             _subscriptions = null;
             foreach (Entry entry in _entries.Values)
-            {
-                try { entry.Presenter.Shutdown(); }
-                catch (Exception exception) { Debug.LogException(exception, this); }
-            }
+                entry.Presenter.Shutdown();
             _entries.Clear();
             _open.Clear();
             _screens.Clear();

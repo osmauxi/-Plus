@@ -80,8 +80,7 @@ namespace ProjectGame.HotFix.UI.Gameplay
 
         private InputActionReference Reference(string path)
         {
-            InputAction action = _asset.FindAction(path, false);
-            if (action == null) throw new InvalidOperationException($"Gameplay UI 缺少 InputAction：{path}");
+            InputAction action = _asset.FindAction(path, true);
             InputActionReference reference = InputActionReference.Create(action);
             _references.Add(reference);
             return reference;
@@ -100,10 +99,7 @@ namespace ProjectGame.HotFix.UI.Gameplay
             _lease = null;
             if (_input != null) _input.ReleaseContexts(this);
             foreach (InputActionReference reference in _references)
-            {
-                if (Application.isPlaying) UnityEngine.Object.Destroy(reference);
-                else UnityEngine.Object.DestroyImmediate(reference);
-            }
+                UnityEngine.Object.Destroy(reference);
             _references.Clear();
             _asset = null;
             _input = null;

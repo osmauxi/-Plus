@@ -36,9 +36,7 @@ namespace ProjectGame.HotFix.Settings
                 string json = File.ReadAllText(_filePath);
                 GameUserSettingsData data = JsonUtility.FromJson<GameUserSettingsData>(json);
                 if (data == null)
-                {
-                    throw new InvalidDataException("JSON 未生成有效的设置对象 ");
-                }
+                    return GameUserSettingsData.CreateDefault();
 
                 data.Normalize();
                 return data;
@@ -55,7 +53,6 @@ namespace ProjectGame.HotFix.Settings
         /// </summary>
         public void Save(GameUserSettingsData data)
         {
-            data.Normalize();
             string json = JsonUtility.ToJson(data, true);
             File.WriteAllText(_filePath, json);
         }

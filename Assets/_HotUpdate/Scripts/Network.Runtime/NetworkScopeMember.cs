@@ -1,4 +1,3 @@
-using System;
 using Unity.Netcode;
 using UnityEngine;
 
@@ -18,17 +17,7 @@ namespace ProjectGame.HotFix.Network.Runtime
         public override void OnNetworkSpawn()
         {
             base.OnNetworkSpawn();
-
-            if (_id == NetworkPrefabId.Invalid)
-                throw new InvalidOperationException(
-                    $"{name} 的 NetworkScopeMember 未配置有效 NetworkPrefabId");
-
-            NetworkRuntimeBootstrap bootstrap = NetworkRuntimeBootstrap.Instance;
-            if (bootstrap == null || !bootstrap.IsInitialized)
-                throw new InvalidOperationException(
-                    $"{name} Spawn 时 NetworkRuntimeBootstrap 尚未初始化");
-
-            bootstrap.ScopeManager.RegisterSpawnedInstance(_id, NetworkObject);
+            NetworkRuntimeBootstrap.Instance.ScopeManager.RegisterSpawnedInstance(_id, NetworkObject);
         }
 
         public override void OnNetworkDespawn()

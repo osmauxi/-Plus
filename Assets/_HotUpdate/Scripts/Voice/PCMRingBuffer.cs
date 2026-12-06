@@ -95,11 +95,5 @@ namespace ProjectGame.HotFix.Voice
                 Math.Min(remainingSamples, _buffer.Length));
             Volatile.Write(ref _trimToLatestSamples, safeRemaining);
         }
-
-        public void Clear()
-        {
-            // 读游标只由音频线程修改。
-            Volatile.Write(ref _resetRequested, 1);
-        }
     }
 }

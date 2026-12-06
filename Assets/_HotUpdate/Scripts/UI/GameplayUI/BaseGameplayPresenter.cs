@@ -1,4 +1,3 @@
-using System;
 using System.Threading;
 using UnityEngine;
 
@@ -22,42 +21,29 @@ namespace ProjectGame.HotFix.UI.Gameplay
         public bool IsOpen { get; private set; }
         public bool IsVisible { get; private set; }
         public bool IsInteractive { get; private set; }
-        public Transform ViewRoot => UntypedView == null ? null : UntypedView.transform;
         /// <summary>
-        ///给下层MVP预留的异步方法CTS
+        /// 给下层MVP预留的异步方法CTS
         /// </summary>
         protected CancellationToken VisibleToken => _visibleCts?.Token ?? new CancellationToken(true);
 
         void IGameplayUIPresenter.Initialize(IGameplayUINavigation navigation)
         {
-            if (IsInitialized) 
+            if (IsInitialized)
                 return;
-            if (UntypedView == null)
-                throw new InvalidOperationException($"{name} ({Id}) 未绑定 View");
             //获取请求页面切换的能力
-            Navigator = navigation ?? throw new ArgumentNullException(nameof(navigation));
-            UntypedView.InitializeHidden();
+            Navigator = navigation;
             IsInitialized = true;
-            try 
-            {
-                OnInitialize(); 
-            }
-            catch 
-            {
-                Shutdown(); throw; 
-            }
+            OnInitialize();
         }
 
         void IGameplayUIPresenter.SetPresentation(bool open, bool visible, bool interactive)
         {
-            if (!IsInitialized) 
-                throw new InvalidOperationException($"{Id} 尚未初始化");
             //先强行将状态合法化，也就是先满足基本的关系
             visible &= open;
             interactive &= visible;
             //保存一次旧状态，发现没变就不管
             bool wasOpen = IsOpen, wasVisible = IsVisible, wasInteractive = IsInteractive;
-            if (wasOpen == open && wasVisible == visible && wasInteractive == interactive) 
+            if (wasOpen == open && wasVisible == visible && wasInteractive == interactive)
                 return;
             IsOpen = open;
             IsVisible = visible;
@@ -67,17 +53,16 @@ namespace ProjectGame.HotFix.UI.Gameplay
             bool closed = wasOpen && !open;
             bool shown = !wasVisible && visible;
             bool hidden = wasVisible && !visible;
-            bool interactionChanged = wasInteractive != interactive;
             //这里的两个判定是先进行Visible生命周期的资源的准备/回收
-            if (hidden) 
+            if (hidden)
                 CancelVisibleTasks();
-            if (shown) 
+            if (shown)
                 _visibleCts = new CancellationTokenSource();
 
             if (!interactive)
                 UntypedView.SetPresentation(visible, false);
 
-            if (opened) 
+            if (opened)
                 OnOpened();
             //先渲染一次再现形
             if (shown)
@@ -87,12 +72,12 @@ namespace ProjectGame.HotFix.UI.Gameplay
             }
 
             if (hidden)
-               OnHidden();
-            if (closed) 
-               OnClosed();
+                OnHidden();
+            if (closed)
+                OnClosed();
 
             UntypedView.SetPresentation(visible, interactive);
-            if (wasInteractive != interactive) 
+            if (wasInteractive != interactive)
                 OnInteractionChanged(interactive);
         }
 
@@ -106,53 +91,35 @@ namespace ProjectGame.HotFix.UI.Gameplay
 
         private void Shutdown()
         {
-            if (!IsInitialized) 
+            if (!IsInitialized)
                 return;
             IsInitialized = false;
             bool wasOpen = IsOpen, wasVisible = IsVisible;
             IsOpen = IsVisible = IsInteractive = false;
-            try 
-            {
-                CancelVisibleTasks(); 
-            }
-            finally
-            {
-                try
-                {
-                    if (UntypedView != null) 
-                        UntypedView.SetPresentation(false, false);
-                    if (wasVisible) 
-                        OnHidden();
-                    if (wasOpen) 
-                        OnClosed();
-                }
-                finally
-                {
-                    try 
-                    {
-                        OnShutdown(); 
-                    }
-                    finally 
-                    {
-                        Navigator = null; 
-                    }
-                }
-            }
+            CancelVisibleTasks();
+            if (UntypedView != null)
+                UntypedView.SetPresentation(false, false);
+            if (wasVisible)
+                OnHidden();
+            if (wasOpen)
+                OnClosed();
+            OnShutdown();
+            Navigator = null;
         }
 
         private void CancelVisibleTasks()
         {
             CancellationTokenSource source = _visibleCts;
             _visibleCts = null;
-            if (source == null) 
+            if (source == null)
                 return;
-            try 
+            try
             {
-                source.Cancel(); 
+                source.Cancel();
             }
-            finally 
+            finally
             {
-                source.Dispose(); 
+                source.Dispose();
             }
         }
 

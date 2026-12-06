@@ -11,18 +11,14 @@ namespace ProjectGame.HotFix.UI.Gameplay
         [SerializeField] private Selectable _defaultSelection;
         private CanvasGroup _canvasGroup;
         private GameObject _lastSelection;
-        private bool _initialized;
         private bool _interactive;
 
-        protected virtual void Awake() => InitializeHidden();
-
-        public void InitializeHidden()
+        protected virtual void Awake()
         {
-            if (_initialized) 
-                return;
             _canvasGroup = GetComponent<CanvasGroup>();
-            _initialized = true;
-            SetPresentation(false, false);
+            _canvasGroup.alpha = 0f;
+            _canvasGroup.interactable = false;
+            _canvasGroup.blocksRaycasts = false;
         }
 
         /// <summary>
@@ -30,8 +26,8 @@ namespace ProjectGame.HotFix.UI.Gameplay
         /// </summary>
         public void SetPresentation(bool visible, bool interactive)
         {
-            InitializeHidden();
-            interactive &= visible;
+            if (_canvasGroup == null)
+                _canvasGroup = GetComponent<CanvasGroup>();
             //判定是不是刚刚拿到焦点
             bool gainedFocus = interactive && !_interactive;
             //失去交互权时先清焦点

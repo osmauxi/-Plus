@@ -68,7 +68,6 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
         public UniTask BindAsync(NetworkScopeStageContext context, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!IsSpawned) throw new InvalidOperationException("GameRoot 尚未 Spawn");
             if (!context.TryGetRoot(NetworkPrefabId.NetworkSessionRoot, out NetworkObject sessionRoot))
                 throw new InvalidOperationException("找不到 NetworkSessionRoot");
             _scopeBarrier = sessionRoot.GetComponent<NetworkScopeBarrier>();
@@ -82,17 +81,11 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
         public UniTask InitializeAsync(NetworkScopeStageContext context, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (_revision != context.Revision || _scopeBarrier == null)
-                throw new InvalidOperationException("GameRuntimeBootstrap 尚未 Bind");
             if (_gameStateController == null || !_gameStateController.IsSpawned)
                 throw new InvalidOperationException("GameRoot 缺少已 Spawn 的 GameStateController");
             if (!GameSessionContext.IsConfigured)
                 throw new InvalidOperationException("GameSessionContext 尚未由大厅准备完成");
-            ValidateTimeout(_runtimeReadyTimeoutSeconds);
-            ValidateTimeout(_playerRuntimeReadyTimeoutSeconds);
             CollectRuntimeServices();
-            if (_levelFlowController == null || Array.IndexOf(_runtimeServices, _levelFlowController) < 0)
-                throw new InvalidOperationException("GameLevelFlowController 必须属于当前 Root 的服务列表");
             if (_requiredSceneNames != null)
                 foreach (string sceneName in _requiredSceneNames)
                     if (!string.IsNullOrWhiteSpace(sceneName) && !IsSceneLoaded(sceneName))
@@ -109,9 +102,7 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
 
         public void Activate(NetworkScopeStageContext context)
         {
-            if (_activated) return;
-            if (!_prepared || _stopping || context.Revision != _revision)
-                throw new InvalidOperationException("GameRuntimeBootstrap 尚未完成本轮准备");
+            if (_activated || _stopping) return;
             _activated = true;
             _runtimeFinished = new UniTaskCompletionSource();
             CancellationToken token = _runtimeCts.Token;
@@ -123,10 +114,8 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
         {
             try
             {
-                await WaitForGameStateControllerAsync(cancellationToken);
                 if (IsServer) _gameStateController.ChangeStateServer(GameState.GameLoading);
                 await InitializeServicesAsync(cancellationToken);
-                await WaitForRequiredScenesAsync(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 IsLocalRuntimeReady = true;
                 NotifyReady(false, true, string.Empty);
@@ -137,8 +126,6 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
                 if (!IsServer) return;
                 await _runtimeReady.WaitAsync(NetworkManager, _runtimeReadyTimeoutSeconds,
                     "Gameplay RuntimeReady", cancellationToken);
-                if (_levelFlowController == null || !_levelFlowController.IsInitialized)
-                    throw new InvalidOperationException("GameLevelFlowController 尚未初始化");
                 await _levelFlowController.StartInitialLevelAsync(cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
@@ -163,12 +150,6 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
             catch (Exception exception) { FailRuntime(exception, false); }
         }
 
-        private async UniTask WaitForGameStateControllerAsync(CancellationToken cancellationToken)
-        {
-            await UniTask.WaitUntil(() => _gameStateController != null && _gameStateController.IsSpawned,
-                cancellationToken: cancellationToken);
-        }
-
         private async UniTask InitializeServicesAsync(CancellationToken cancellationToken)
         {
             for (int i = 0; i < _runtimeServices.Length; i++)
@@ -181,14 +162,6 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
                 cancellationToken.ThrowIfCancellationRequested();
                 Debug.Log($"[GameRuntimeBootstrap] 已初始化服务：{service.GetType().Name}");
             }
-        }
-
-        private async UniTask WaitForRequiredScenesAsync(CancellationToken cancellationToken)
-        {
-            if (_requiredSceneNames == null) return;
-            foreach (string sceneName in _requiredSceneNames)
-                if (!string.IsNullOrWhiteSpace(sceneName))
-                    await UniTask.WaitUntil(() => IsSceneLoaded(sceneName), cancellationToken: cancellationToken);
         }
 
         private static bool IsSceneLoaded(string sceneName)
@@ -220,10 +193,7 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
         {
             try
             {
-                PlayerManager playerManager = PlayerManager.Instance;
-                if (playerManager == null || !playerManager.IsInitialized)
-                    throw new InvalidOperationException("PlayerManager 尚未初始化");
-                await playerManager.WaitUntilAllPlayersInitializedAsync(cancellationToken);
+                await PlayerManager.Instance.WaitUntilAllPlayersInitializedAsync(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 IsLocalPlayerRuntimeReady = true;
                 NotifyReady(true, true, string.Empty);
@@ -235,7 +205,6 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
 
         public async UniTask WaitUntilAllPlayerRuntimesReadyAsync(CancellationToken cancellationToken)
         {
-            if (!IsServer) throw new InvalidOperationException("只有 Server 可以等待 PlayerRuntimeReady");
             // Dedicated Server 的本机初始化不走客户端 ACK，也不能被跳过。
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _runtimeCts.Token);
             using var timeout = linked.CancelAfterSlim(TimeSpan.FromSeconds(_playerRuntimeReadyTimeoutSeconds), DelayType.Realtime);
@@ -263,23 +232,9 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
 
         private void CollectRuntimeServices()
         {
-            if (_runtimeServiceComponents == null || _runtimeServiceComponents.Length == 0)
-                throw new InvalidOperationException("GameRoot 未配置运行时服务");
-            var services = new List<IGameRuntimeService>(_runtimeServiceComponents.Length);
-            var seen = new HashSet<MonoBehaviour>();
-            foreach (MonoBehaviour component in _runtimeServiceComponents)
-            {
-                if (component == null) throw new InvalidOperationException("运行时服务列表存在空引用");
-                if (!seen.Add(component)) throw new InvalidOperationException($"重复服务：{component.name}");
-                if (component.GetComponentInParent<NetworkObject>(true) != NetworkObject)
-                    throw new InvalidOperationException($"服务不属于当前 GameRoot：{component.name}");
-                if (!(component is IGameRuntimeService service))
-                    throw new InvalidOperationException($"{component.GetType().Name} 未实现 IGameRuntimeService");
-                if (component is IScopeInitializable || component is IScopeActivatable)
-                    throw new InvalidOperationException($"{component.name} 同时被 Bootstrap 与管线驱动，会重复启动");
-                services.Add(service);
-            }
-            _runtimeServices = services.ToArray();
+            _runtimeServices = new IGameRuntimeService[_runtimeServiceComponents.Length];
+            for (int i = 0; i < _runtimeServiceComponents.Length; i++)
+                _runtimeServices[i] = (IGameRuntimeService)_runtimeServiceComponents[i];
         }
 
         public UniTask ShutdownScopeAsync(CancellationToken cancellationToken)
@@ -334,12 +289,6 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
             ShutdownScopeAsync(CancellationToken.None).Forget();
             if (Instance == this) Instance = null;
             base.OnDestroy();
-        }
-
-        private static void ValidateTimeout(float seconds)
-        {
-            if (float.IsNaN(seconds) || float.IsInfinity(seconds) || seconds <= 0)
-                throw new InvalidOperationException("Gameplay Ready 超时必须是有限正数");
         }
     }
 }

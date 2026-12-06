@@ -26,7 +26,7 @@ namespace ProjectGame.HotFix.UI.Lobby
         {
             _rectTransform = (RectTransform)transform;
             _shownPosition = new Vector2(0f, _rectTransform.anchoredPosition.y);
-            RecalculateHiddenPosition();
+            _hiddenPosition = new Vector2(_hiddenPositionX, _shownPosition.y);
             ResetImmediately();
         }
 
@@ -42,7 +42,6 @@ namespace ProjectGame.HotFix.UI.Lobby
         public void Show(string message, float visibleDuration)
         {
             KillSequence();
-            RecalculateHiddenPosition();
 
             _messageText.text = message;
             _rectTransform.anchoredPosition = _hiddenPosition;
@@ -64,26 +63,13 @@ namespace ProjectGame.HotFix.UI.Lobby
         public void ResetImmediately()
         {
             KillSequence();
-            RecalculateHiddenPosition();
             _rectTransform.anchoredPosition = _hiddenPosition;
-
-            if (_messageText != null)
-                _messageText.text = string.Empty;
-        }
-
-        private void RecalculateHiddenPosition()
-        {
-            _hiddenPosition = new Vector2(
-                _hiddenPositionX,
-                _shownPosition.y);
+            _messageText.text = string.Empty;
         }
 
         private void KillSequence()
         {
-            if (_sequence == null)
-                return;
-
-            _sequence.Kill();
+            _sequence?.Kill();
             _sequence = null;
         }
     }

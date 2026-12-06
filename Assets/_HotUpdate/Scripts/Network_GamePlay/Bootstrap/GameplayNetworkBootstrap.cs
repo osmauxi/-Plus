@@ -17,7 +17,7 @@ namespace ProjectGame.HotFix.Gameplay.Network
 
         public GameplayNetworkBootstrap(NetworkManager networkManager, NetworkSimulationConfig config)
         {
-            _networkManager = networkManager ?? throw new ArgumentNullException(nameof(networkManager));
+            _networkManager = networkManager;
             Runtime = new GameplayNetworkRuntime(_networkManager, config);
         }
 

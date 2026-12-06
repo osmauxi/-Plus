@@ -13,30 +13,23 @@ namespace ProjectGame.HotFix.Core.DebugTools
 
         public static void Register(string category, string name, Action callback)
         {
-            if (string.IsNullOrEmpty(category) || string.IsNullOrEmpty(name) || callback == null) 
-                return;
-
-            if (!_allCommands.ContainsKey(category))
+            if (!_allCommands.TryGetValue(category, out List<DebugCommand> list))
             {
-                _allCommands[category] = new List<DebugCommand>(5);
+                list = new List<DebugCommand>(5);
+                _allCommands[category] = list;
             }
 
-            if (_allCommands[category].Exists(c => c.Name == name))
+            if (list.Exists(c => c.Name == name))
             {
                 Debug.LogWarning($"[GM] 重复注册了指令: {category} -> {name}");
                 return;
             }
 
-            _allCommands[category].Add(new DebugCommand(category, name, callback));
+            list.Add(new DebugCommand(category, name, callback));
         }
 
         public static Dictionary<string, List<DebugCommand>> GetAllCommands() => _allCommands;
 
-        public static List<DebugCommand> GetCommandsByCategory(string category)
-        {
-            if (_allCommands.TryGetValue(category, out var list))
-                return list;
-            return null;
-        }
+        public static List<DebugCommand> GetCommandsByCategory(string category) => _allCommands[category];
     }
 }

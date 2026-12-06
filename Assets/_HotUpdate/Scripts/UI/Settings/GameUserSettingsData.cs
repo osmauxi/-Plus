@@ -66,7 +66,7 @@ namespace ProjectGame.HotFix.Settings
 
         public void Normalize()
         {
-            if (!Enum.IsDefined(typeof(VoiceTransmitMode), TransmitMode))
+            if ((byte)TransmitMode > (byte)VoiceTransmitMode.OpenMicrophone)
                 TransmitMode = VoiceTransmitMode.PushToTalk;
         }
     }

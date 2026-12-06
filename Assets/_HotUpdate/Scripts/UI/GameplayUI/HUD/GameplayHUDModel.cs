@@ -66,15 +66,14 @@ namespace ProjectGame.HotFix.UI.Gameplay.HUD
             _next.Clear();
             bool hasLocal = false;
             ulong localEntity = 0;
-            if (roster != null)
-                for (int i = 0; i < roster.Count; i++)
-                {
-                    HUDPlayerBinding player = roster[i];
-                    PlayerHealthState snapshot = default;
-                    bool available = player.Health != null && player.Health.TryGetHealth(out snapshot);
-                    _next.Add(new HUDPlayerState(player, available, snapshot));
-                    if (player.IsLocal) { hasLocal = true; localEntity = player.EntityId; }
-                }
+            for (int i = 0; i < roster.Count; i++)
+            {
+                HUDPlayerBinding player = roster[i];
+                PlayerHealthState snapshot = default;
+                bool available = player.Health != null && player.Health.TryGetHealth(out snapshot);
+                _next.Add(new HUDPlayerState(player, available, snapshot));
+                if (player.IsLocal) { hasLocal = true; localEntity = player.EntityId; }
+            }
             SortPlayers(_next);
             WeaponRuntimeState weapon = hasLocal && localWeapon != null && localWeapon.Definition != null
                 ? localWeapon.CurrentWeaponState : default;

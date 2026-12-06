@@ -38,7 +38,6 @@ namespace ProjectGame.HotFix.SceneFlow
 
         public async UniTask<Scene> LoadSceneAsync(string sceneAddress,LoadSceneMode loadMode,CancellationToken cancellationToken)
         {
-            ValidateAddress(sceneAddress);
             cancellationToken.ThrowIfCancellationRequested();
             if (_unloadingScenes.TryGetValue(sceneAddress, out UniTaskCompletionSource pendingUnload))
                 await pendingUnload.Task.AttachExternalCancellation(cancellationToken);
@@ -102,7 +101,6 @@ namespace ProjectGame.HotFix.SceneFlow
 
         public async UniTask UnloadSceneAsync(string sceneAddress,CancellationToken cancellationToken)
         {
-            ValidateAddress(sceneAddress);
             cancellationToken.ThrowIfCancellationRequested();
             if (_unloadingScenes.TryGetValue(sceneAddress, out UniTaskCompletionSource pendingUnload))
             {
@@ -194,21 +192,8 @@ namespace ProjectGame.HotFix.SceneFlow
         {
             cancellationToken.ThrowIfCancellationRequested();
             while (!handle.IsDone)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                await UniTask.Yield(PlayerLoopTiming.Update,cancellationToken);
-            }
+                await UniTask.Yield(PlayerLoopTiming.Update, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-        }
-
-        private static void ValidateAddress(string sceneAddress)
-        {
-            if (string.IsNullOrWhiteSpace(sceneAddress))
-            {
-                throw new ArgumentException(
-                    "Addressables 场景地址不能为空",
-                    nameof(sceneAddress));
-            }
         }
     }
 }

@@ -27,7 +27,6 @@ namespace ProjectGame.HotFix
             Debug.Log("<color=#00FF00>===========================================</color>");
 
             RegisterMessagePackResolver();
-            ConfigManager.Instance.Init();
             EnterLobbySceneAsync().Forget();
         }
 

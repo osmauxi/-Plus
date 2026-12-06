@@ -1,12 +1,10 @@
 using ProjectGame.HotFix.Gameplay.Navigation;
-using System;
 using System.Collections.Generic;
 using Unity.Profiling;
 using UnityEngine;
 
 namespace ProjectGame.HotFix.Gameplay.Map
 {
-
     public sealed class RuntimeNavigationObstacleSystem
     {
         private static readonly ProfilerMarker TickMarker =
@@ -28,14 +26,15 @@ namespace ProjectGame.HotFix.Gameplay.Map
             public bool IsBlocking;
         }
 
-        public RuntimeNavigationObstacleSystem(RuntimeNavigationGrid grid,Transform roomRoot)
+        public RuntimeNavigationObstacleSystem(RuntimeNavigationGrid grid, Transform roomRoot)
         {
-            _grid = grid ?? throw new ArgumentNullException(nameof(grid));
-            _roomRoot = roomRoot ?? throw new ArgumentNullException(nameof(roomRoot));
+            _grid = grid;
+            _roomRoot = roomRoot;
             _blockerCounts = new int[grid.Width * grid.Height];
 
             RegisterRoomObstacles();
         }
+
         /// <summary>
         /// 用于高频改变地块阻挡信息的物体Tick
         /// </summary>
@@ -52,6 +51,7 @@ namespace ProjectGame.HotFix.Gameplay.Map
                 UpdateMovingObstacle(i, state);
             }
         }
+
         private void UpdateMovingObstacle(int index, ObstacleState state)
         {
             if (!TryCalculateCells(state.Obstacle, out RectInt newCells))
@@ -66,10 +66,11 @@ namespace ProjectGame.HotFix.Gameplay.Map
             state.Cells = newCells;
             _states[index] = state;
         }
+
         /// <summary>
         /// 低频，甚至一次性修改地块信息的物块调用，不进入Tick
         /// </summary>
-        public void SetBlocking(RuntimeNavigationObstacle obstacle,bool blocking)
+        public void SetBlocking(RuntimeNavigationObstacle obstacle, bool blocking)
         {
             for (int i = 0; i < _states.Count; i++)
             {
@@ -90,6 +91,7 @@ namespace ProjectGame.HotFix.Gameplay.Map
                 return;
             }
         }
+
         private void RegisterRoomObstacles()
         {
             RuntimeNavigationObstacle[] obstacles =
@@ -113,6 +115,7 @@ namespace ProjectGame.HotFix.Gameplay.Map
                     SetBlocked(cells, true);
             }
         }
+
         private void SetBlocked(RectInt cells, bool blocked)
         {
             using var applyScope = ApplyBlockedCellsMarker.Auto();
@@ -132,7 +135,7 @@ namespace ProjectGame.HotFix.Gameplay.Map
         /// <summary>
         /// 将 BoxCollider 转换为房间局部 AABB，旋转的障碍保守占据其包围范围。
         /// </summary>
-        private bool TryCalculateCells(RuntimeNavigationObstacle obstacle,out RectInt cells)
+        private bool TryCalculateCells(RuntimeNavigationObstacle obstacle, out RectInt cells)
         {
             using var calculateScope = CalculateCellsMarker.Auto();
 

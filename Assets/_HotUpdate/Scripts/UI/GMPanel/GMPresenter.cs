@@ -1,5 +1,4 @@
 ﻿using UnityEngine;
-using System.Collections.Generic;
 
 namespace ProjectGame.HotFix.Core.DebugTools
 {
@@ -63,10 +62,7 @@ namespace ProjectGame.HotFix.Core.DebugTools
                 }
             }
 
-            if (!string.IsNullOrEmpty(_currentCategory))
-            {
-                SwitchCategory(_currentCategory);
-            }
+            SwitchCategory(_currentCategory);
         }
 
         private void SwitchCategory(string categoryName)
@@ -75,15 +71,13 @@ namespace ProjectGame.HotFix.Core.DebugTools
             _view.ClearCommands(); // 只清理右侧指令区
 
             var commands = GMCommandRegistry.GetCommandsByCategory(categoryName);
-            if (commands == null) return;
-
             foreach (var cmd in commands)
             {
                 // 让 View 生成右侧指令按钮，注入指令触发回调
                 _view.CreateCommandButton(cmd.Name, () =>
                 {
                     Debug.Log($"<color=yellow>[GM 执行] {cmd.Category} -> {cmd.Name}</color>");
-                    cmd.Callback?.Invoke();
+                    cmd.Callback();
                 });
             }
         }

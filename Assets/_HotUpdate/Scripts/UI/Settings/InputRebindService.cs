@@ -137,11 +137,7 @@ namespace ProjectGame.HotFix.Settings
         /// </summary>
         public void Dispose()
         {
-            if (IsRebinding)
-            {
-                _operation.Cancel();
-            }
-
+            CancelRebind();
             DisposeOperation();
         }
 

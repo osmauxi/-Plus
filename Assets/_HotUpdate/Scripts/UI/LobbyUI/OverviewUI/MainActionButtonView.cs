@@ -27,27 +27,15 @@ namespace ProjectGame.HotFix.UI.Lobby
 
         // 内部缓存
         private Vector3 _originalScale;
-        private bool _isInitialized = false;
 
-        /// <summary>在首次交互前缓存按钮的初始缩放 </summary>
-        private void EnsureInitialized()
+        private void Awake()
         {
-            if (_isInitialized) return;
             _originalScale = transform.localScale;
-            _isInitialized = true;
-        }
-
-        /// <summary>启动时预先缓存按钮初始缩放 </summary>
-        private void Start()
-        {
-            EnsureInitialized();
         }
 
         /// <summary>禁用按钮时终止动效并恢复初始缩放 </summary>
         private void OnDisable()
         {
-            if (!_isInitialized) return;
-
             // UI 隐藏时，立刻杀死动画并强行复原，防止下次打开时变形
             transform.DOKill();
             transform.localScale = _originalScale;
@@ -56,7 +44,6 @@ namespace ProjectGame.HotFix.UI.Lobby
         /// <summary>鼠标进入时平滑放大按钮 </summary>
         public void OnPointerEnter(PointerEventData eventData)
         {
-            EnsureInitialized();
             transform.DOKill();
             transform.DOScale(_originalScale * _hoverScale, _tweenDuration).SetEase(Ease.OutQuad);
         }
@@ -64,7 +51,6 @@ namespace ProjectGame.HotFix.UI.Lobby
         /// <summary>鼠标离开时平滑恢复按钮缩放 </summary>
         public void OnPointerExit(PointerEventData eventData)
         {
-            EnsureInitialized();
             transform.DOKill();
             transform.DOScale(_originalScale, _tweenDuration).SetEase(Ease.OutQuad);
         }
@@ -72,7 +58,6 @@ namespace ProjectGame.HotFix.UI.Lobby
         /// <summary>鼠标按下时缩小按钮以模拟物理按压 </summary>
         public void OnPointerDown(PointerEventData eventData)
         {
-            EnsureInitialized();
             transform.DOKill();
             // 按压动画通常要更快一点，显得干脆
             transform.DOScale(_originalScale * _pressScale, _tweenDuration * 0.5f).SetEase(Ease.OutQuad);
@@ -81,7 +66,6 @@ namespace ProjectGame.HotFix.UI.Lobby
         /// <summary>鼠标抬起时把按钮回弹到悬停缩放 </summary>
         public void OnPointerUp(PointerEventData eventData)
         {
-            EnsureInitialized();
             transform.DOKill();
 
             // 抬起时，由于鼠标还在按钮上，所以目标缩放是 HoverScale

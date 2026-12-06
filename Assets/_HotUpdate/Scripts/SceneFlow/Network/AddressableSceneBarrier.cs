@@ -86,7 +86,6 @@ namespace ProjectGame.HotFix.SceneFlow
 
             if (_isRunning)
                 throw new InvalidOperationException("已有 Addressables Scene 屏障正在执行");
-            SceneFlowLocalOperation.ValidateTimeout(timeoutSeconds);
             //初始化barrier
             _isRunning = true;
             int revision = ++_operationRevision;
@@ -197,19 +196,14 @@ namespace ProjectGame.HotFix.SceneFlow
             switch (operation)
             {
                 case SceneOperation.Load:
-                    return LoadLocalAsync(sceneAddress,loadMode,cancellationToken);
+                    return _sceneLoader.LoadSceneAsync(sceneAddress, loadMode, cancellationToken).AsUniTask();
 
                 case SceneOperation.Unload:
-                    return _sceneLoader.UnloadSceneAsync(sceneAddress,cancellationToken);
+                    return _sceneLoader.UnloadSceneAsync(sceneAddress, cancellationToken);
 
                 default:
                     throw new ArgumentOutOfRangeException(nameof(operation));
             }
-        }
-
-        private async UniTask LoadLocalAsync(string sceneAddress,LoadSceneMode loadMode,CancellationToken cancellationToken)
-        {
-            await _sceneLoader.LoadSceneAsync(sceneAddress,loadMode,cancellationToken);
         }
     }
 }

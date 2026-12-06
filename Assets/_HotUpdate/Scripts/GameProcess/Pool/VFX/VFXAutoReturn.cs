@@ -25,8 +25,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         private VisualEffect[] _visualEffects = Array.Empty<VisualEffect>();
 
         private float _elapsedTime;
-        private bool _isRented;
-        private bool _returnRequested;
 
         private void Awake()
         {
@@ -44,24 +42,17 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         public void OnRentFromPool()
         {
             _elapsedTime = 0f;
-            _returnRequested = false;
-            _isRented = true;
             enabled = true;
         }
 
         public void OnReturnToPool()
         {
-            _isRented = false;
-            _returnRequested = false;
             _elapsedTime = 0f;
             enabled = false;
         }
 
         private void Update()
         {
-            if (!_isRented || _returnRequested)
-                return;
-
             _elapsedTime += Time.deltaTime;
 
             // 强制生命周期主要用于循环粒子，例如火焰、烟雾和持续光环 
@@ -100,10 +91,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
         private void RequestReturn()
         {
-            if (_returnRequested)
-                return;
-
-            _returnRequested = true;
             enabled = false;
 
             LocalVFXPool pool = LocalVFXPool.Instance;

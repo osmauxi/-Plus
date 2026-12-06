@@ -20,8 +20,8 @@ namespace ProjectGame.HotFix.UI.Lobby
 
         [Header("选择面板")]
         [SerializeField] private ScrollRect _scrollRect;
-        [SerializeField] private Transform _gridContent;         
-        [SerializeField] private ItemSlotView _itemSlotPrefab;    
+        [SerializeField] private Transform _gridContent;
+        [SerializeField] private ItemSlotView _itemSlotPrefab;
 
         [Header("分类 Tab 按钮")]
         [SerializeField] private MainActionButtonView _tabSkin;
@@ -39,6 +39,7 @@ namespace ProjectGame.HotFix.UI.Lobby
         // 格子对象池
         private List<ItemSlotView> _activeSlots = new List<ItemSlotView>();
         private Stack<ItemSlotView> _inactivePool = new Stack<ItemSlotView>();
+
         /// <summary>绑定分类、物品和确认按钮事件 </summary>
         private void Awake()
         {
@@ -101,14 +102,13 @@ namespace ProjectGame.HotFix.UI.Lobby
                         slot = Instantiate(_itemSlotPrefab, _gridContent);
                     }
                     _activeSlots.Add(slot);
+                    slot.OnClicked += HandleSlotClick;
                 }
 
                 // 确保格子可见
                 slot.gameObject.SetActive(true);
                 slot.Bind(items[i]);
                 slot.SetHighlight(items[i].Id == selectedId);
-                slot.OnClicked -= HandleSlotClick; // 防重复
-                slot.OnClicked += HandleSlotClick;
             }
         }
 
@@ -123,7 +123,7 @@ namespace ProjectGame.HotFix.UI.Lobby
         /// </summary>
         public void ScrollToPosition(float normalizedPosition)
         {
-            _scrollRect.horizontalNormalizedPosition = Mathf.Clamp01(normalizedPosition);
+            _scrollRect.horizontalNormalizedPosition = normalizedPosition;
         }
 
         /// <summary>

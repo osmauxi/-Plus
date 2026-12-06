@@ -1,12 +1,11 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using ProjectGame.HotFix.Gameplay.Map.Generation;
 
 namespace ProjectGame.HotFix.Gameplay.Map.View
 {
     /// <summary>
-    /// 一个已实例化房间的运行时包装，由MapVisualBuilder创建和持有 
-    /// 将RoomID与具体View绑定，并缓存RoomConnectorSlot，便于后续连接逻辑使用 
+    /// 一个已实例化房间的运行时包装，由MapVisualBuilder创建和持有
+    /// 将RoomID与具体View绑定，并缓存RoomConnectorSlot，便于后续连接逻辑使用
     /// </summary>
     public sealed class RoomViewRuntime
     {
@@ -22,13 +21,13 @@ namespace ProjectGame.HotFix.Gameplay.Map.View
 
         public RoomViewRuntime(int roomId, RoomType roomType, RoomView view)
         {
-            View = view != null ? view : throw new ArgumentNullException(nameof(view));
+            View = view;
             RoomId = roomId;
             RoomType = roomType;
             MinimapDefinition = view.GetComponent<RoomMinimapDefinition>();
             _localVisuals = new LocalVisualSet(view);
 
-            // 房间实例注册时只扫描一次，后续全部使用缓存 
+            // 房间实例注册时只扫描一次，后续全部使用缓存
             _connectors = view.GetComponentsInChildren<RoomConnectorSlot>(true);
 
             for (int i = 0; i < _connectors.Length; i++)
@@ -38,8 +37,7 @@ namespace ProjectGame.HotFix.Gameplay.Map.View
                 if (connector.Direction == ConnectorDirection.None)
                     continue;
 
-                if (!_directionalConnectors.TryAdd(connector.Direction, connector))
-                    throw new InvalidOperationException($"Room {roomId} 中存在重复方向插槽：{connector.Direction}");
+                _directionalConnectors.Add(connector.Direction, connector);
             }
         }
 

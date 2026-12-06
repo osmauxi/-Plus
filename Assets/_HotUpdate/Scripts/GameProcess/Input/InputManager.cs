@@ -152,9 +152,6 @@ namespace ProjectGame.HotFix.Gameplay.Input
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (_inputActionsTemplate == null)
-                throw new InvalidOperationException($"{nameof(InputManager)} 未绑定 InputActionAsset ");
-
             try
             {
                 _runtimeInputActions = Instantiate(_inputActionsTemplate);
@@ -170,7 +167,10 @@ namespace ProjectGame.HotFix.Gameplay.Input
                 _gameStateSubscription =
                     LocalEvents.Subscribe<GameStateChangedEvent>(HandleGameStateChanged);
 
-                _baseContext = ResolveBaseContext(GameStateController.Instance);
+                GameStateController gameStateController = GameStateController.Instance;
+                _baseContext = gameStateController != null
+                    ? ResolveBaseContext(gameStateController.CurrentState)
+                    : InputContext.Disabled;
                 IsInitialized = true;
                 ApplyResolvedContext(true);
 
@@ -199,8 +199,6 @@ namespace ProjectGame.HotFix.Gameplay.Input
         /// </summary>
         public void SetBaseContext(InputContext context)
         {
-            EnsureInitialized();
-
             if (_baseContext == context)
                 return;
 
@@ -215,8 +213,6 @@ namespace ProjectGame.HotFix.Gameplay.Input
         /// </summary>
         public IDisposable AcquireContext(InputContext context, object owner = null)
         {
-            EnsureInitialized();
-
             int requestId = ++_nextContextRequestId;
             _contextRequests.Add(new ContextRequest(requestId, context, owner));
             ApplyResolvedContext(false);
@@ -251,7 +247,6 @@ namespace ProjectGame.HotFix.Gameplay.Input
         /// </summary>
         public bool ReloadPlayerBindings()
         {
-            EnsureInitialized();
             LastBindingLoadSucceeded = ReloadPlayerBindingsInternal();
             return LastBindingLoadSucceeded;
         }
@@ -261,8 +256,6 @@ namespace ProjectGame.HotFix.Gameplay.Input
         /// </summary>
         public bool ApplyBindingOverrides(string bindingOverridesJson)
         {
-            EnsureInitialized();
-
             _runtimeInputActions.Disable();
             bool succeeded;
             try
@@ -280,7 +273,6 @@ namespace ProjectGame.HotFix.Gameplay.Input
 
         public string SaveBindingOverridesAsJson()
         {
-            EnsureInitialized();
             return _inputRebindService.SaveBindingOverridesAsJson();
         }
 
@@ -339,13 +331,6 @@ namespace ProjectGame.HotFix.Gameplay.Input
             SetBaseContext(ResolveBaseContext(eventData.CurrentState));
         }
 
-        private static InputContext ResolveBaseContext(GameStateController controller)
-        {
-            return controller == null
-                ? InputContext.Disabled
-                : ResolveBaseContext(controller.CurrentState);
-        }
-
         private static InputContext ResolveBaseContext(GameState gameState)
         {
             return gameState == GameState.GamePlaying
@@ -386,9 +371,6 @@ namespace ProjectGame.HotFix.Gameplay.Input
 
         private void ApplyActionMapState(InputContext context)
         {
-            if (_runtimeInputActions == null)
-                return;
-
             _runtimeInputActions.Disable();
 
             switch (context)
@@ -401,8 +383,6 @@ namespace ProjectGame.HotFix.Gameplay.Input
                     break;
                 case InputContext.Disabled:
                     break;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(context), context, null);
             }
             ApplyMenuActionMapState(context);
         }
@@ -418,9 +398,6 @@ namespace ProjectGame.HotFix.Gameplay.Input
 
         private void ApplyCursorState(InputContext context)
         {
-            if (!Application.isPlaying)
-                return;
-
             switch (context)
             {
                 case InputContext.Gameplay:
@@ -435,8 +412,6 @@ namespace ProjectGame.HotFix.Gameplay.Input
                     Cursor.visible = true;
                     Cursor.lockState = CursorLockMode.None;
                     break;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(context), context, null);
             }
         }
 
@@ -449,13 +424,10 @@ namespace ProjectGame.HotFix.Gameplay.Input
             _inputRebindService = null;
             _settingSaveService = null;
 
-            _runtimeInputActions?.Disable();
             if (_runtimeInputActions != null)
             {
-                if (Application.isPlaying)
-                    Destroy(_runtimeInputActions);
-                else
-                    DestroyImmediate(_runtimeInputActions);
+                _runtimeInputActions.Disable();
+                Destroy(_runtimeInputActions);
             }
 
             _runtimeInputActions = null;
@@ -484,17 +456,8 @@ namespace ProjectGame.HotFix.Gameplay.Input
             IsInitialized = false;
             ContextChanged = null;
 
-            if (Application.isPlaying)
-            {
-                Cursor.visible = true;
-                Cursor.lockState = CursorLockMode.None;
-            }
-        }
-
-        private void EnsureInitialized()
-        {
-            if (!IsInitialized)
-                throw new InvalidOperationException($"{nameof(InputManager)} 尚未初始化 ");
+            Cursor.visible = true;
+            Cursor.lockState = CursorLockMode.None;
         }
 
         private readonly struct ContextRequest

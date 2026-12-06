@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using ProjectGame.HotFix.Settings;
 using ProjectGame.HotFix.Voice;
@@ -168,8 +167,6 @@ namespace ProjectGame.HotFix.UI.Lobby
                 case SettingVolumeChannel.Sfx:
                     _settings.Audio.SfxVolume = value;
                     break;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(channel), channel, null);
             }
 
             _audioService.Apply(_settings.Audio);
@@ -191,11 +188,6 @@ namespace ProjectGame.HotFix.UI.Lobby
         /// </summary>
         private void HandleRebindRequested(int index)
         {
-            if (_inputRebindService.IsRebinding)
-            {
-                return;
-            }
-
             _view.SetRebinding(true);
             _inputRebindService.StartRebind(
                 _bindingDefinitions[index],
@@ -230,7 +222,6 @@ namespace ProjectGame.HotFix.UI.Lobby
         /// </summary>
         private void HandleRestoreDefaultRequested()
         {
-            _inputRebindService.CancelRebind();
             _settings = GameUserSettingsData.CreateDefault();
             _inputRebindService.RestoreDefaults();
             _audioService.Apply(_settings.Audio);
@@ -241,12 +232,10 @@ namespace ProjectGame.HotFix.UI.Lobby
         }
 
         /// <summary>
-        /// 取消可能存在的改键、保存设置并返回 Overview 
+        /// 返回 Overview（Sleep 时自动取消改键并保存）
         /// </summary>
         private void HandleBackRequested()
         {
-            _inputRebindService.CancelRebind();
-            SaveSettings();
             LobbyUIManager.Instance.ChangeScreen(LobbyScreenState.Overview);
         }
 

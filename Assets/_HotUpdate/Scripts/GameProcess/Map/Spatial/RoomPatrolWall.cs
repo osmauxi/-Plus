@@ -57,13 +57,6 @@ namespace ProjectGame.HotFix.Gameplay.Map
             return returning ? Vector3.Lerp(_pointB, _pointA, progress) : Vector3.Lerp(_pointA, _pointB, progress);
         }
 
-        private void OnValidate()
-        {
-            _travelSeconds = Mathf.Max(0.1f, _travelSeconds);
-            _endpointWaitSeconds = Mathf.Max(0f, _endpointWaitSeconds);
-            _phaseOffsetSeconds = Mathf.Max(0f, _phaseOffsetSeconds);
-        }
-
         private void OnDrawGizmosSelected()
         {
             Gizmos.matrix = transform.parent.localToWorldMatrix;

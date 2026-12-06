@@ -64,11 +64,8 @@ namespace ProjectGame.HotFix.Gameplay.Network
         /// </summary>
         internal void RecordSent(string messageName, int payloadBytes)
         {
-            if (string.IsNullOrWhiteSpace(messageName))
-                throw new ArgumentException("消息名称不能为空。", nameof(messageName));
-
             _sentByMessage.TryGetValue(messageName, out NetworkMessageStats current);
-            _sentByMessage[messageName] = new NetworkMessageStats(current.MessageCount + 1L,current.PayloadBytes + payloadBytes);
+            _sentByMessage[messageName] = new NetworkMessageStats(current.MessageCount + 1L, current.PayloadBytes + payloadBytes);
 
             TotalMessageCount++;
             TotalPayloadBytes += payloadBytes;
@@ -76,9 +73,6 @@ namespace ProjectGame.HotFix.Gameplay.Network
 
         internal void RecordReceived(string messageName, int payloadBytes)
         {
-            if (string.IsNullOrWhiteSpace(messageName))
-                throw new ArgumentException("消息名称不能为空。", nameof(messageName));
-
             _receivedByMessage.TryGetValue(messageName, out NetworkMessageStats current);
             _receivedByMessage[messageName] = new NetworkMessageStats(
                 current.MessageCount + 1L,

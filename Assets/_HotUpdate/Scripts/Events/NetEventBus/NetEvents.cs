@@ -12,7 +12,7 @@ namespace ProjectGame.HotFix.Core.NetworkEvents
 
         public static void SetBus(INetEventBus bus)
         {
-            _bus = bus ?? throw new ArgumentNullException(nameof(bus));
+            _bus = bus;
         }
 
         public static void Initialize(NetworkManager networkManager)

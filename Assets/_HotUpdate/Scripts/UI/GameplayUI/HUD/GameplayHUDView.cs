@@ -21,8 +21,7 @@ namespace ProjectGame.HotFix.UI.Gameplay.HUD
         {
             if (view == null) return;
             view.gameObject.SetActive(false);
-            if (Application.isPlaying) Destroy(view.gameObject);
-            else DestroyImmediate(view.gameObject);
+            Destroy(view.gameObject);
         }
     }
 }

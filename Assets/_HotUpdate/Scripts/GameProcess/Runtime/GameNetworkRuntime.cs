@@ -2,7 +2,6 @@
 using ProjectGame.HotFix.Core.NetworkEvents;
 using ProjectGame.HotFix.Gameplay.Player.Sync;
 using ProjectGame.HotFix.Gameplay.Runtime;
-using System;
 using System.Threading;
 using Unity.Netcode;
 using UnityEngine;
@@ -34,27 +33,12 @@ namespace ProjectGame.HotFix.Gameplay.Network
         public UniTask InitializeAsync(CancellationToken cancellationToken)
         {
             if (IsInitialized)
-            {
                 return UniTask.CompletedTask;
-            }
-
-            NetworkManager networkManager = NetworkManager.Singleton;
-
-            if (networkManager == null || !networkManager.IsListening)
-            {
-                throw new InvalidOperationException("NGO 尚未启动，无法初始化 Gameplay 网络运行时。");
-            }
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (Gameplay != null)
-                throw new InvalidOperationException("当前会话已经存在 GameNetworkRuntime，不能重复启动 Tick。");
-
+            NetworkManager networkManager = NetworkManager.Singleton;
             _tickDriver = GetComponent<GameplayNetworkTickDriver>();
-            if (_tickDriver == null)
-                throw new InvalidOperationException("GameNetworkRuntime 缺少 GameplayNetworkTickDriver。");
-
-            RegisterGameplayEvents();
 
             NetEvents.Initialize(networkManager);
 
@@ -92,11 +76,7 @@ namespace ProjectGame.HotFix.Gameplay.Network
         public UniTask ShutdownAsync(CancellationToken cancellationToken)
         {
             if (!IsInitialized)
-            {
                 return UniTask.CompletedTask;
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
 
             _tickDriver?.Shutdown();
             PlayerSync?.Shutdown();
@@ -121,14 +101,5 @@ namespace ProjectGame.HotFix.Gameplay.Network
         }
 
         private void OnDisable() => _tickDriver?.Shutdown();
-
-        private static void RegisterGameplayEvents()
-        {
-            // 只注册 GameRuntime 阶段会使用的网络事件 
-            //
-            // NetEvents.Register<PlayerFireEvent>();
-            // NetEvents.Register<PlayerUseItemEvent>();
-            // NetEvents.Register<MapGeneratedEvent>();
-        }
     }
 }

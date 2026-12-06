@@ -33,16 +33,8 @@ namespace ProjectGame.HotFix.Core.NetworkEvents
                 return;
             }
 
-            _networkManager = networkManager != null
-                ? networkManager
-                : throw new ArgumentNullException(nameof(networkManager));
-
+            _networkManager = networkManager;
             var messaging = _networkManager.CustomMessagingManager;
-            if (messaging == null)
-            {
-                throw new InvalidOperationException(
-                    "CustomMessagingManager is null. Make sure NetworkManager is properly initialized.");
-            }
             //_config.RequestMessageName这种长字符串在注册进Handler之后会通过内部算法转化为ID
             //所有Send包在带有_config.RequestMessageName作为表头时都会使用这个ID作为表头发送，然后在Handler中进行匹配
             //_config.Name决定这个包走的是监听处理器还是广播处理器
@@ -78,20 +70,12 @@ namespace ProjectGame.HotFix.Core.NetworkEvents
         public void Register<TEvent>() where TEvent : struct, INetEvent
         {
             var eventType = typeof(TEvent);
-            var id = GetEventIdOrThrow(eventType);
-
-            if (_idByType.TryGetValue(eventType, out var existingId))
+            if (_idByType.ContainsKey(eventType))
             {
-                if (existingId != id)
-                {
-                    throw new InvalidOperationException(
-                        $"NetEvent type {eventType.FullName} has already been registered with id {existingId}, " +
-                        $"but now tried to register id {id}.");
-                }
-
                 return;
             }
 
+            var id = GetEventIdOrThrow(eventType);
             if (_typeById.TryGetValue(id, out var existingType))
             {
                 throw new InvalidOperationException(
@@ -109,46 +93,30 @@ namespace ProjectGame.HotFix.Core.NetworkEvents
         /// 订阅监听，决定谁监听这个事件的请求，服务器收到请求后会触发对应的请求事件处理器 
         /// </summary>
         public IDisposable SubscribeRequest<TEvent>(NetEventHandler<TEvent> handler) where TEvent : struct, INetEvent
-        {
-            if (handler == null)
-            {
-                throw new ArgumentNullException(nameof(handler));
-            }
-
-            var dispatcher = GetDispatcher<TEvent>();
-            return dispatcher.SubscribeRequest(handler);
-        }
+            => GetDispatcher<TEvent>().SubscribeRequest(handler);
         /// <summary>
         /// 订阅广播，决定谁接受这个事件的广播，客户端需要接收广播 
         /// </summary>
         public IDisposable SubscribeBroadcast<TEvent>(NetEventHandler<TEvent> handler) where TEvent : struct, INetEvent
-        {
-            if (handler == null)
-            {
-                throw new ArgumentNullException(nameof(handler));
-            }
-
-            var dispatcher = GetDispatcher<TEvent>();
-            return dispatcher.SubscribeBroadcast(handler);
-        }
+            => GetDispatcher<TEvent>().SubscribeBroadcast(handler);
         /// <summary>
         /// 客户端向服务器发送请求事件 服务器收到请求后会触发对应的请求事件处理器 
         /// </summary>
         //ReliableSequenced指可靠有序传输
-        public void SendRequestToServer<TEvent>( TEvent eventData, NetworkDelivery delivery = NetworkDelivery.ReliableSequenced)
+        public void SendRequestToServer<TEvent>(TEvent eventData, NetworkDelivery delivery = NetworkDelivery.ReliableSequenced)
             where TEvent : struct, INetEvent
         {
-            EnsureInitialized();
-            EnsureClientOrHost();
+            if (!IsInitialized || !_networkManager.IsClient)
+                return;
 
-            var eventId = GetRegisteredEventId<TEvent>();
+            var eventId = _idByType[typeof(TEvent)];
 
             //如果发送请求的是Host端，直接本地巡回 
             if (_networkManager.IsServer && _networkManager.IsClient)
             {
                 if (_config.InvokeHostRequestLocally)
                 {
-                    DispatchRequestLocally(eventId, eventData, _networkManager.LocalClientId);
+                    ((EventDispatcher<TEvent>)_dispatchers[eventId]).PublishRequest(eventData, _networkManager.LocalClientId);
                 }
 
                 return;
@@ -164,17 +132,17 @@ namespace ProjectGame.HotFix.Core.NetworkEvents
         /// <summary>
         /// 将事件进行广播，所有客户端都会收到广播事件 
         /// </summary>
-        public void BroadcastFromServer<TEvent>(TEvent eventData,NetworkDelivery delivery = NetworkDelivery.ReliableSequenced) where TEvent : struct, INetEvent
+        public void BroadcastFromServer<TEvent>(TEvent eventData, NetworkDelivery delivery = NetworkDelivery.ReliableSequenced) where TEvent : struct, INetEvent
         {
-            EnsureInitialized();
-            EnsureServer();
+            if (!IsInitialized || !_networkManager.IsServer)
+                return;
 
-            var eventId = GetRegisteredEventId<TEvent>();
+            var eventId = _idByType[typeof(TEvent)];
 
             //如果当前广播对象是Host端自己，则直接本地巡回，不发包 
             if (_networkManager.IsHost && _config.InvokeHostBroadcastLocally)
             {
-                DispatchBroadcastLocally(eventId, eventData, NetworkManager.ServerClientId);
+                ((EventDispatcher<TEvent>)_dispatchers[eventId]).PublishBroadcast(eventData, NetworkManager.ServerClientId);
             }
 
             using var writer = CreateWriter(eventId, eventData);
@@ -193,17 +161,17 @@ namespace ProjectGame.HotFix.Core.NetworkEvents
             NetworkDelivery delivery = NetworkDelivery.ReliableSequenced)
             where TEvent : struct, INetEvent
         {
-            EnsureInitialized();
-            EnsureServer();
+            if (!IsInitialized || !_networkManager.IsServer)
+                return;
 
-            var eventId = GetRegisteredEventId<TEvent>();
+            var eventId = _idByType[typeof(TEvent)];
 
             //如果这里发现Host自己是广播目标，则不发包直接本地巡回
             if (_networkManager.IsHost &&
                 clientId == _networkManager.LocalClientId &&
                 _config.InvokeHostBroadcastLocally)
             {
-                DispatchBroadcastLocally(eventId, eventData, NetworkManager.ServerClientId);
+                ((EventDispatcher<TEvent>)_dispatchers[eventId]).PublishBroadcast(eventData, NetworkManager.ServerClientId);
                 return;
             }
 
@@ -224,15 +192,12 @@ namespace ProjectGame.HotFix.Core.NetworkEvents
             NetworkDelivery delivery = NetworkDelivery.ReliableSequenced)
             where TEvent : struct, INetEvent
         {
-            EnsureInitialized();
-            EnsureServer();
-
-            if (clientIds == null || clientIds.Count == 0)
+            if (!IsInitialized || !_networkManager.IsServer || clientIds == null || clientIds.Count == 0)
             {
                 return;
             }
 
-            var eventId = GetRegisteredEventId<TEvent>();
+            var eventId = _idByType[typeof(TEvent)];
 
             //过滤掉Host进行本地循环，传入remoteClientIds把纯客户端的ID传入发送包
             bool shouldInvokeHostLocally = false;
@@ -252,8 +217,7 @@ namespace ProjectGame.HotFix.Core.NetworkEvents
             if (shouldInvokeHostLocally &&
                 _config.InvokeHostBroadcastLocally)
             {
-                DispatchBroadcastLocally(
-                    eventId,
+                ((EventDispatcher<TEvent>)_dispatchers[eventId]).PublishBroadcast(
                     eventData,
                     NetworkManager.ServerClientId);
             }
@@ -346,68 +310,20 @@ namespace ProjectGame.HotFix.Core.NetworkEvents
             dispatcher.DispatchBroadcast(ref reader, senderClientId);
         }
 
-        private bool TryReadEventId(ref FastBufferReader reader,out ushort eventId)
+        private static bool TryReadEventId(ref FastBufferReader reader, out ushort eventId)
         {
-            eventId = default;
-
-            try
+            if (!reader.TryBeginRead(sizeof(ushort)))
             {
-                reader.ReadValueSafe(out eventId);
-                return true;
-            }
-            catch (Exception exception)
-            {
-                Debug.LogException(exception);
+                eventId = default;
                 return false;
             }
-        }
 
-        private void DispatchRequestLocally<TEvent>(
-            ushort eventId,
-            TEvent eventData,
-            ulong senderClientId)
-            where TEvent : struct, INetEvent
-        {
-            if (_dispatchers.TryGetValue(eventId, out var dispatcher))
-            {
-                ((EventDispatcher<TEvent>)dispatcher).PublishRequest(eventData, senderClientId);
-            }
-        }
-
-        private void DispatchBroadcastLocally<TEvent>(ushort eventId,TEvent eventData,ulong senderClientId) where TEvent : struct, INetEvent
-        {
-            if (_dispatchers.TryGetValue(eventId, out var dispatcher))
-            {
-                ((EventDispatcher<TEvent>)dispatcher).PublishBroadcast(eventData, senderClientId);
-            }
+            reader.ReadValue(out eventId);
+            return true;
         }
 
         private EventDispatcher<TEvent> GetDispatcher<TEvent>() where TEvent : struct, INetEvent
-        {
-            var eventId = GetRegisteredEventId<TEvent>();
-
-            if (!_dispatchers.TryGetValue(eventId, out var dispatcher))
-            {
-                throw new InvalidOperationException(
-                    $"NetEvent {typeof(TEvent).FullName} is not registered.");
-            }
-
-            return (EventDispatcher<TEvent>)dispatcher;
-        }
-
-        private ushort GetRegisteredEventId<TEvent>() where TEvent : struct, INetEvent
-        {
-            var eventType = typeof(TEvent);
-
-            if (_idByType.TryGetValue(eventType, out var id))
-            {
-                return id;
-            }
-
-            throw new InvalidOperationException(
-                $"NetEvent {eventType.FullName} is not registered. " +
-                $"Call NetEvents.Register<{eventType.Name}>() during bootstrap.");
-        }
+            => (EventDispatcher<TEvent>)_dispatchers[_idByType[typeof(TEvent)]];
 
         private static ushort GetEventIdOrThrow(Type eventType)
         {
@@ -421,33 +337,6 @@ namespace ProjectGame.HotFix.Core.NetworkEvents
             }
 
             return attribute.Id;
-        }
-
-        private void EnsureInitialized()
-        {
-            if (!IsInitialized || _networkManager == null)
-            {
-                throw new InvalidOperationException(
-                    "NetEventBus is not initialized.");
-            }
-        }
-
-        private void EnsureServer()
-        {
-            if (!_networkManager.IsServer)
-            {
-                throw new InvalidOperationException(
-                    "This NetEventBus operation can only be called on server.");
-            }
-        }
-
-        private void EnsureClientOrHost()
-        {
-            if (!_networkManager.IsClient && !_networkManager.IsHost)
-            {
-                throw new InvalidOperationException(
-                    "This NetEventBus operation can only be called on client or host.");
-            }
         }
 
         private interface IEventDispatcher
@@ -479,38 +368,29 @@ namespace ProjectGame.HotFix.Core.NetworkEvents
 
             public void DispatchRequest(ref FastBufferReader reader, ulong senderClientId)
             {
-                //这是对应事件结构体的独有EventDispatcher内部，使用可以直接使用default创建一个空的结构体实例，然后通过反序列化填充数据     
-                var eventData = default(TEvent);
-
-                try
-                {
-                    //读出数据填入eventData
-                    reader.ReadValueSafe(out eventData, default(FastBufferWriter.ForNetworkSerializable));
-                }
-                catch (Exception exception)
-                {
-                    Debug.LogException(exception);
-                    return;
-                }
-                
-                PublishRequest(eventData, senderClientId);
+                if (TryDeserialize(ref reader, out var eventData))
+                    PublishRequest(eventData, senderClientId);
             }
 
-            public void DispatchBroadcast(ref FastBufferReader reader,ulong senderClientId)
+            public void DispatchBroadcast(ref FastBufferReader reader, ulong senderClientId)
             {
-                var eventData = default(TEvent);
+                if (TryDeserialize(ref reader, out var eventData))
+                    PublishBroadcast(eventData, senderClientId);
+            }
 
+            private static bool TryDeserialize(ref FastBufferReader reader, out TEvent eventData)
+            {
+                eventData = default;
                 try
                 {
                     reader.ReadValueSafe(out eventData, default(FastBufferWriter.ForNetworkSerializable));
+                    return true;
                 }
                 catch (Exception exception)
                 {
                     Debug.LogException(exception);
-                    return;
+                    return false;
                 }
-
-                PublishBroadcast(eventData, senderClientId);
             }
             /// <summary>
             /// 客户端请求事件的处理器，服务器收到请求后会触发对应的请求事件处理器 

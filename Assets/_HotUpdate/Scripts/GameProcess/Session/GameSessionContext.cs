@@ -35,17 +35,9 @@ namespace ProjectGame.HotFix.Core.Session
                 throw new ArgumentException("游戏会话至少需要一名玩家 ", nameof(players));
 
             PlayerSessionData[] snapshot = new PlayerSessionData[players.Count];
-            HashSet<ulong> clientIds = new HashSet<ulong>();
 
             for (int i = 0; i < players.Count; i++)
-            {
-                PlayerSessionData player = players[i];
-
-                if (!clientIds.Add(player.ClientId))
-                    throw new InvalidOperationException($"会话玩家 ClientId 重复：{player.ClientId}");
-
-                snapshot[i] = player;
-            }
+                snapshot[i] = players[i];
 
             // 固定顺序有利于生成点分配和调试结果保持一致 
             Array.Sort(snapshot, (left, right) => left.ClientId.CompareTo(right.ClientId));
@@ -97,9 +89,6 @@ namespace ProjectGame.HotFix.Core.Session
             ulong clientId,
             Func<PlayerSessionData, PlayerSessionData> update)
         {
-            if (!IsConfigured)
-                return false;
-
             for (int i = 0; i < _players.Length; i++)
             {
                 if (_players[i].ClientId != clientId)

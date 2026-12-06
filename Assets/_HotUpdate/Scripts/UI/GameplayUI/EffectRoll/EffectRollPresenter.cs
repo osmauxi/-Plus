@@ -181,8 +181,7 @@ namespace ProjectGame.HotFix.UI.Gameplay.EffectRoll
 
         private void HandleCardClicked(int index)
         {
-            if (!IsInteractive || _selectionPending || _offer == null ||
-                index < 0 || index >= _offer.Options.Count) return;
+            if (!IsInteractive || _selectionPending || _offer == null) return;
             _selectionPending = true;
             View.SetCardsInteractable(false);
             View.PlayCardPressed(index);
@@ -225,7 +224,7 @@ namespace ProjectGame.HotFix.UI.Gameplay.EffectRoll
                 _iconHandles.Add(handle);
                 Sprite sprite = await handle.Task;
                 if (handle.IsValid() && handle.Status == AsyncOperationStatus.Succeeded && IsVisible &&
-                    _offer != null && _offer.Id == offerId && index < _models.Count)
+                    _offer != null && _offer.Id == offerId)
                     View.SetCardIcon(index, sprite);
             }
             catch (Exception exception)

@@ -87,7 +87,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             {
                 _lifetimeCts = new CancellationTokenSource();
 
-                RegisterConfiguredDefinitions(cancellationToken);
+                RegisterConfiguredDefinitions();
 
                 IsInitialized = true;
 
@@ -110,13 +110,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// </summary>
         public async UniTask PreparePoolAsync(string poolId, CancellationToken cancellationToken)
         {
-            EnsureInitialized();
-
-            if (string.IsNullOrWhiteSpace(poolId))
-                throw new ArgumentException("PoolId 不能为空 ", nameof(poolId));
-
-            if (!_entriesById.TryGetValue(poolId, out PoolEntry entry))
-                throw new KeyNotFoundException($"没有登记特效池定义：{poolId}");
+            PoolEntry entry = _entriesById[poolId];
 
             if (entry.IsPrepared)
                 return;
@@ -134,21 +128,13 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
         public void EnsurePoolCapacity(string poolId, int capacity)
         {
-            EnsureInitialized();
-
-            if (!_entriesById.TryGetValue(poolId, out PoolEntry entry))
-                throw new KeyNotFoundException($"没有登记特效池定义：{poolId}");
-            if (!entry.IsPrepared || entry.Pool == null)
+            PoolEntry entry = _entriesById[poolId];
+            if (!entry.IsPrepared)
                 throw new InvalidOperationException($"特效池尚未 Prepare，不能扩充：{poolId}");
             if (entry.CreatedCount >= capacity)
                 return;
 
-            int additionalCount = capacity - entry.CreatedCount;
-            List<GameObject> instances = new(additionalCount);
-            for (int i = 0; i < additionalCount; i++)
-                instances.Add(entry.Pool.Get());
-            for (int i = 0; i < instances.Count; i++)
-                entry.Pool.Release(instances[i]);
+            PrewarmPool(entry.Pool, capacity - entry.CreatedCount);
         }
 
         /// <summary>
@@ -156,11 +142,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// </summary>
         public async UniTask PreparePoolsAsync(IEnumerable<string> poolIds, CancellationToken cancellationToken)
         {
-            EnsureInitialized();
-
-            if (poolIds == null)
-                throw new ArgumentNullException(nameof(poolIds));
-
             HashSet<string> uniquePoolIds = new(StringComparer.Ordinal);
 
             foreach (string poolId in poolIds)
@@ -202,22 +183,12 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// </summary>
         public GameObject Play(string poolId, Vector3 position, Quaternion rotation, float weight = 1f, Transform parent = null)
         {
-            EnsureInitialized();
+            PoolEntry entry = _entriesById[poolId];
 
-            if (string.IsNullOrWhiteSpace(poolId))
-                throw new ArgumentException("PoolId 不能为空 ", nameof(poolId));
-
-            if (!_entriesById.TryGetValue(poolId, out PoolEntry entry))
-                throw new KeyNotFoundException($"没有登记特效池定义：{poolId}");
-
-            if (!entry.IsPrepared || entry.Pool == null)
+            if (!entry.IsPrepared)
                 throw new InvalidOperationException($"特效池尚未 Prepare，不能 Play：{poolId}");
 
             GameObject instance = entry.Pool.Get();
-
-            if (instance == null)
-                throw new InvalidOperationException($"特效池返回了空实例：{poolId}");
-
             int instanceId = instance.GetInstanceID();
 
             if (!_rentedInstanceIds.Add(instanceId))
@@ -230,16 +201,14 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             instanceTransform.SetParent(parent, false);
             instanceTransform.SetPositionAndRotation(position, rotation);
 
-            
-            //先清除上一次播放的数据，再调用业务复用回调 
-            //此时GameObject仍然处于关闭状态 
+            //此时GameObject仍然处于关闭状态，先应用缩放/权重再调用业务复用回调 
             VFXRuntimeCache cache = _runtimeCaches[instanceId];
 
             cache.PrepareForPlay(weight);
             InvokeRentCallbacks(instanceId);
 
             instance.SetActive(true);
-            
+
             //ParticleSystem / VisualEffect 必须在激活之后播放   
             cache.Play(entry.EffectEventId);
 
@@ -278,13 +247,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
             entry.PlayingCount--;
 
-            if (entry.PlayingCount < 0)
-            {
-                entry.PlayingCount = 0;
-                Debug.LogError($"[{nameof(LocalVFXPool)}] Pool={entry.Config.Id} 的 PlayingCount 出现异常 ");
-            }
-  
-            //先停止表现，再清理业务状态，最后放回ObjectPool  
+            //先停止表现并还原状态，再清理业务状态，最后放回ObjectPool  
             _runtimeCaches[instanceId].PrepareForReturn();
             InvokeReturnCallbacks(instanceId);
 
@@ -305,12 +268,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
         public int GetPoolPlayingCount(string poolId)
         {
-            EnsureInitialized();
-
-            if (!_entriesById.TryGetValue(poolId, out PoolEntry entry))
-                throw new KeyNotFoundException($"没有登记特效池定义：{poolId}");
-
-            return entry.PlayingCount;
+            return _entriesById[poolId].PlayingCount;
         }
 
         /// <summary>
@@ -321,18 +279,12 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// </summary>
         public bool ReleasePool(string poolId)
         {
-            EnsureInitialized();
+            PoolEntry entry = _entriesById[poolId];
 
-            if (string.IsNullOrWhiteSpace(poolId))
-                throw new ArgumentException("PoolId 不能为空 ", nameof(poolId));
-
-            if (!_entriesById.TryGetValue(poolId, out PoolEntry entry))
-                throw new KeyNotFoundException($"没有登记特效池定义：{poolId}");
-
-            if (!CanReleaseEntry(entry, true))
+            if (!CanReleaseEntry(entry))
                 return false;
 
-            ReleasePreparedEntry(entry);
+            ReleaseEntryResources(entry);
 
             Debug.Log($"[{nameof(LocalVFXPool)}] 特效池已释放：{poolId}");
 
@@ -347,11 +299,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// </summary>
         public bool ReleasePools(IEnumerable<string> poolIds)
         {
-            EnsureInitialized();
-
-            if (poolIds == null)
-                throw new ArgumentNullException(nameof(poolIds));
-
             HashSet<string> uniquePoolIds = new(StringComparer.Ordinal);
 
             foreach (string poolId in poolIds)
@@ -365,15 +312,12 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
             foreach (string poolId in uniquePoolIds)
             {
-                if (!_entriesById.TryGetValue(poolId, out PoolEntry entry))
-                    throw new KeyNotFoundException($"没有登记特效池定义：{poolId}");
-
-                if (!CanReleaseEntry(entry, true))
+                if (!CanReleaseEntry(_entriesById[poolId]))
                     return false;
             }
 
             foreach (string poolId in uniquePoolIds)
-                ReleasePreparedEntry(_entriesById[poolId]);
+                ReleaseEntryResources(_entriesById[poolId]);
 
             Debug.Log($"[{nameof(LocalVFXPool)}] 批量释放完成，PoolCount={uniquePoolIds.Count}");
 
@@ -382,16 +326,14 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
         public bool ReleaseAllPreparedPools()
         {
-            EnsureInitialized();
-
             foreach (PoolEntry entry in _entriesById.Values)
             {
-                if (!CanReleaseEntry(entry, true))
+                if (!CanReleaseEntry(entry))
                     return false;
             }
 
             foreach (PoolEntry entry in _entriesById.Values)
-                ReleasePreparedEntry(entry);
+                ReleaseEntryResources(entry);
 
             Debug.Log($"[{nameof(LocalVFXPool)}] 所有已准备特效池均已释放 ");
 
@@ -433,12 +375,10 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         private async UniTaskVoid PrepareEntryAsync(PoolEntry entry, CancellationToken cancellationToken)
         {
             AsyncOperationHandle<GameObject> handle = default;
-            bool hasHandle = false;
 
             try
             {
                 handle = Addressables.LoadAssetAsync<GameObject>(entry.Config.PrefabAddress);
-                hasHandle = true;
                 GameObject prefab = await handle.ToUniTask(cancellationToken: cancellationToken);
 
                 cancellationToken.ThrowIfCancellationRequested();
@@ -449,6 +389,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
                 entry.Prefab = prefab;
                 entry.PrefabHandle = handle;
                 entry.HasPrefabHandle = true;
+                handle = default;
 
                 CreateRuntimePool(entry);
                 PrewarmPool(entry.Pool, entry.Config.InitialCapacity);
@@ -461,9 +402,9 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             }
             catch (Exception exception)
             {
-                RollbackPrepare(entry);
+                ReleaseEntryResources(entry);
 
-                if (hasHandle && !entry.HasPrefabHandle && handle.IsValid())
+                if (handle.IsValid())
                     Addressables.Release(handle);
 
                 entry.PrepareCompletion?.TrySetException(exception);
@@ -477,55 +418,23 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// <summary>
         /// Initialize 阶段只登记配置 
         /// </summary>
-        private void RegisterConfiguredDefinitions(CancellationToken cancellationToken)
+        private void RegisterConfiguredDefinitions()
         {
-            Dictionary<int, Config_LocalVFXPool> table =
-                ConfigManager.Instance.GetTable<Config_LocalVFXPool>();
-
-            if (table == null)
-                throw new InvalidOperationException("未加载 LocalVFXPool 配置表 ");
-
-            var configIds = new List<int>(table.Keys);
-            configIds.Sort();
-
-            for (int index = 0; index < configIds.Count; index++)
+            foreach (Config_LocalVFXPool row in ConfigManager.Instance.GetTable<Config_LocalVFXPool>().Values)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                int configId = configIds[index];
-                Config_LocalVFXPool row = table[configId];
-
-                if (row == null)
-                    throw new InvalidOperationException($"LocalVFXPool 配置为空，ConfigId={configId}");
-
-                if (row.ConfigId != configId)
-                    throw new InvalidOperationException(
-                        $"LocalVFXPool 配置主键不一致：DictionaryKey={configId}，ConfigId={row.ConfigId}");
-
                 var config = new PoolItemConfig(
                     row.PoolId,
                     row.PrefabAddress,
                     row.InitialCapacity,
                     row.MaxSize);
 
-                RegisterDefinition(row.GroupName, config);
+                _entriesById.Add(config.Id, new PoolEntry
+                {
+                    Config = config,
+                    //PoolId同时作为VFX Graph Event名称 
+                    EffectEventId = Shader.PropertyToID(config.Id)
+                });
             }
-        }
-
-        private void RegisterDefinition(string groupName, PoolItemConfig config)
-        {
-            config.Validate(groupName);
-
-            if (_entriesById.ContainsKey(config.Id))
-                throw new InvalidOperationException($"VFX PoolId 重复：{config.Id}");
-
-            _entriesById.Add(config.Id, new PoolEntry
-            {
-                Config = config,
-
-                //PoolId同时作为VFX Graph Event名称 
-                EffectEventId = Shader.PropertyToID(config.Id)
-            });
         }
 
         /// <summary>
@@ -533,9 +442,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// </summary>
         private void CreateRuntimePool(PoolEntry entry)
         {
-            if (entry.Prefab == null)
-                throw new InvalidOperationException($"Pool={entry.Config.Id} 尚未取得 VFX Prefab ");
-
             entry.Pool = new ObjectPool<GameObject>(
                 createFunc: () => CreateInstance(entry),
                 actionOnGet: null,
@@ -562,10 +468,10 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             _entryByInstanceId.Add(instanceId, entry);
             _instances.Add(instanceId, instance);
             entry.CreatedCount++;
-  
+
             //这些扫描只在实例真正创建时执行一次 
             _runtimeCaches.Add(instanceId, new VFXRuntimeCache(instance));
-            _poolableCallbacks.Add(instanceId, CollectPoolableCallbacks(instance));
+            _poolableCallbacks.Add(instanceId, instance.GetComponentsInChildren<IPoolable>(true));
 
             return instance;
         }
@@ -577,17 +483,11 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
             instance.SetActive(false);
 
-            int instanceId = instance.GetInstanceID();
-
-            if (_runtimeCaches.TryGetValue(instanceId, out VFXRuntimeCache cache))
-                cache.RestoreOriginalScale();
-
             Transform instanceTransform = instance.transform;
 
             instanceTransform.SetParent(InactiveRoot, false);
             instanceTransform.localPosition = Vector3.zero;
             instanceTransform.localRotation = Quaternion.identity;
-            instanceTransform.localScale = Vector3.one;
         }
 
         private void DestroyPooledInstance(GameObject instance)
@@ -608,24 +508,20 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             Destroy(instance);
         }
 
-        private bool CanReleaseEntry(PoolEntry entry, bool logWarning)
+        private bool CanReleaseEntry(PoolEntry entry)
         {
             if (!entry.IsPrepared && !entry.IsPreparing)
                 return true;
 
             if (entry.IsPreparing)
             {
-                if (logWarning)
-                    Debug.LogWarning($"[{nameof(LocalVFXPool)}] Pool 正在 Prepare，暂时不能 Release：{entry.Config.Id}");
-
+                Debug.LogWarning($"[{nameof(LocalVFXPool)}] Pool 正在 Prepare，暂时不能 Release：{entry.Config.Id}");
                 return false;
             }
 
             if (entry.PlayingCount > 0)
             {
-                if (logWarning)
-                    Debug.LogWarning($"[{nameof(LocalVFXPool)}] Pool={entry.Config.Id} 仍有 {entry.PlayingCount} 个特效正在播放，不能 Release ");
-
+                Debug.LogWarning($"[{nameof(LocalVFXPool)}] Pool={entry.Config.Id} 仍有 {entry.PlayingCount} 个特效正在播放，不能 Release ");
                 return false;
             }
 
@@ -633,33 +529,10 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         }
 
         /// <summary>
-        /// 真正销毁单个Pool的全部实例并释放Addressables Handle 
-        /// Pool Definition本身仍然保留 
+        /// 销毁单个 Pool 的全部实例并释放 Addressables Handle（兼容正常释放与 Prepare 失败回滚）
+        /// Pool Definition 本身仍然保留 
         /// </summary>
-        private void ReleasePreparedEntry(PoolEntry entry)
-        {
-            if (!entry.IsPrepared)
-                return;
-
-            if (entry.Pool != null)
-            {
-                entry.Pool.Clear();
-                entry.Pool = null;
-            }
-
-            entry.Prefab = null;
-
-            if (entry.HasPrefabHandle && entry.PrefabHandle.IsValid())
-                Addressables.Release(entry.PrefabHandle);
-
-            entry.PrefabHandle = default;
-            entry.HasPrefabHandle = false;
-
-            entry.PlayingCount = 0;
-            entry.IsPrepared = false;
-        }
-
-        private void RollbackPrepare(PoolEntry entry)
+        private void ReleaseEntryResources(PoolEntry entry)
         {
             if (entry.Pool != null)
             {
@@ -690,24 +563,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
             for (int i = 0; i < instances.Count; i++)
                 targetPool.Release(instances[i]);
-        }
-
-        private static IPoolable[] CollectPoolableCallbacks(GameObject instance)
-        {
-            MonoBehaviour[] behaviours = instance.GetComponentsInChildren<MonoBehaviour>(true);
-
-            if (behaviours == null || behaviours.Length == 0)
-                return Array.Empty<IPoolable>();
-
-            List<IPoolable> callbacks = new();
-
-            for (int i = 0; i < behaviours.Length; i++)
-            {
-                if (behaviours[i] is IPoolable poolable)
-                    callbacks.Add(poolable);
-            }
-
-            return callbacks.ToArray();
         }
 
         private void InvokeRentCallbacks(int instanceId)
@@ -786,7 +641,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             //此时所有外部实例已经销毁，
             //可以安全Clear各池并Release Handle 
             foreach (PoolEntry entry in _entriesById.Values)
-                ReleasePreparedEntry(entry);
+                ReleaseEntryResources(entry);
 
             _rentedInstanceIds.Clear();
             _poolableCallbacks.Clear();
@@ -803,12 +658,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
             Debug.Log($"[{nameof(LocalVFXPool)}] 已关闭，全部实例和 Addressables Handle 已释放 ");
         }
 
-        private void EnsureInitialized()
-        {
-            if (!IsInitialized)
-                throw new InvalidOperationException($"{nameof(LocalVFXPool)} 尚未初始化，请确认它已加入 GameRuntimeBootstrap ");
-        }
-
         private void DisposeLifetimeToken()
         {
             if (_lifetimeCts == null)
@@ -823,8 +672,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         {
             if (Instance != this)
                 return;
-
-            _lifetimeCts?.Cancel();
 
             ShutdownInternal();
 
@@ -882,10 +729,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
 
             public void PrepareForPlay(float weight)
             {
-                ResetRigidbodies();
-                ClearTrails();
-                RestoreOriginalScale();
-
                 float safeWeight = Mathf.Max(0f, weight);
 
                 if (_impactScalers.Length == 0)

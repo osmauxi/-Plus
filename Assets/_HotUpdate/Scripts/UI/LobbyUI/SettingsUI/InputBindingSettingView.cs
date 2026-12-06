@@ -41,12 +41,6 @@ namespace ProjectGame.HotFix.UI.Lobby
         /// </summary>
         public void Initialize(IReadOnlyList<InputBindingDefinition> definitions)
         {
-            if (_rows.Length != definitions.Count)
-            {
-                throw new InvalidOperationException(
-                    $"按键行数量 {_rows.Length} 与定义数量 {definitions.Count} 不一致 ");
-            }
-
             for (int index = 0; index < _rows.Length; index++)
             {
                 _rows[index].Bind(index, definitions[index].DisplayName, string.Empty);
@@ -58,12 +52,6 @@ namespace ProjectGame.HotFix.UI.Lobby
         /// </summary>
         public void Refresh(IReadOnlyList<string> displayStrings)
         {
-            if (_rows.Length != displayStrings.Count)
-            {
-                throw new InvalidOperationException(
-                    $"按键行数量 {_rows.Length} 与显示数据数量 {displayStrings.Count} 不一致 ");
-            }
-
             for (int index = 0; index < _rows.Length; index++)
             {
                 _rows[index].SetBindingDisplay(displayStrings[index]);

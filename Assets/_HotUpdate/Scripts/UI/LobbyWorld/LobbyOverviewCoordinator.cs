@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using System.Text;
 using ProjectGame.Bootstrap;
 using ProjectGame.HotFix.Config;
 using ProjectGame.HotFix.Core.Network;
@@ -110,7 +109,6 @@ namespace ProjectGame.HotFix.Lobby
                 return;
             }
 
-            EnsureSkinExists(characterId);
             _localDraft.CharacterId = characterId;
             ApplyLocalSnapshot();
         }
@@ -126,7 +124,6 @@ namespace ProjectGame.HotFix.Lobby
                 return;
             }
 
-            EnsureWeaponExists(weaponId);
             _localDraft.WeaponId = weaponId;
             ApplyLocalSnapshot();
         }
@@ -142,18 +139,16 @@ namespace ProjectGame.HotFix.Lobby
                 return;
             }
 
-            EnsureItemExists(itemId);
             _localDraft.ItemId = itemId;
             ApplyLocalSnapshot();
         }
 
         /// <summary>
-        /// 校验并修改本地玩家名字 
+        /// 修改本地玩家名字 
         /// </summary>
         public void RequestPlayerNameChange(string playerName)
         {
-            string sanitizedName = ValidatePlayerName(playerName);
-            _localDraft.PlayerName = new FixedString32Bytes(sanitizedName);
+            _localDraft.PlayerName = new FixedString32Bytes(playerName);
 
             if (NetworkManager.Singleton.IsConnectedClient && _networkManager != null)
             {
@@ -241,12 +236,6 @@ namespace ProjectGame.HotFix.Lobby
 
             foreach (LobbyPlayerState player in _networkManager.LobbyPlayers)
             {
-                if ((uint)player.StandIndex >= (uint)_visibleStates.Length)
-                    throw new InvalidOperationException($"服务器下发了无效展位：{player.StandIndex}");
-
-                if (_visibleStates[player.StandIndex].HasValue)
-                    throw new InvalidOperationException($"展位 {player.StandIndex} 被多个玩家占用");
-
                 _visibleStates[player.StandIndex] = player;
                 if (player.ClientId == localClientId)
                     LocalPlayerStandIndex = player.StandIndex;
@@ -376,40 +365,6 @@ namespace ProjectGame.HotFix.Lobby
                 ItemId = itemId,
                 IsReady = false
             };
-        }
-
-        /// <summary>
-        /// 清理并校验玩家名字长度 
-        /// </summary>
-        private static string ValidatePlayerName(string playerName)
-        {
-            string result = playerName.Trim();
-            if (result.Length == 0)
-                throw new ArgumentException("玩家名字不能为空", nameof(playerName));
-            if (Encoding.UTF8.GetByteCount(result) > 29)
-                throw new ArgumentException("玩家名字不能超过 29 个 UTF-8 字节", nameof(playerName));
-            return result;
-        }
-
-        /// <summary>确保本地选择的皮肤 ID 存在 </summary>
-        private static void EnsureSkinExists(int id)
-        {
-            if (!ConfigManager.Instance.GetTable<Config_Lobby_Skins>().ContainsKey(id))
-                throw new ArgumentOutOfRangeException(nameof(id), id, "皮肤配置不存在");
-        }
-
-        /// <summary>确保本地选择的武器 ID 存在 </summary>
-        private static void EnsureWeaponExists(int id)
-        {
-            if (!WeaponConfigRules.IsSelectable(id))
-                throw new ArgumentOutOfRangeException(nameof(id), id, "武器配置不存在");
-        }
-
-        /// <summary>确保本地选择的道具 ID 存在 </summary>
-        private static void EnsureItemExists(int id)
-        {
-            if (!ConfigManager.Instance.GetTable<Config_Lobby_Items>().ContainsKey(id))
-                throw new ArgumentOutOfRangeException(nameof(id), id, "道具配置不存在");
         }
     }
 }

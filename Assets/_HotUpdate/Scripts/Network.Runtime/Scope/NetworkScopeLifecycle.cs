@@ -86,11 +86,5 @@ namespace ProjectGame.HotFix.Network.Runtime
             if (Root == null || !Root.IsSpawned)
                 throw new InvalidOperationException("阶段执行期间 NetworkRoot 已 Despawn");
         }
-
-        public static void RequireComponent(object component)
-        {
-            if (component is UnityEngine.Object unityObject && unityObject == null)
-                throw new InvalidOperationException("阶段执行期间参与组件已销毁");
-        }
     }
 }

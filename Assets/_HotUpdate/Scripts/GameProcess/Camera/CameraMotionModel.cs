@@ -49,13 +49,9 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
         //Zoom Modifier 是持久性的相机状态偏移，比如Aim
         private float _effectZoomOffset;
         private float _currentZoomSmoothTime;
-        //Zoom Kick 是一次性距离冲击，如开枪的震动效果
+
+        private readonly List<CameraKick> _zoomKicks = new(8);
         private float _zoomKickOffset;
-        private float _targetZoomKickOffset;
-        private float _zoomKickVelocity;
-        private float _zoomKickSmoothTime;
-        private float _zoomKickReleaseSmoothTime;
-        private float _zoomKickHoldRemaining;
 
 		//FOV同样分为 Base/Modifier/Kick 三层，避免Aim与射击冲击互相覆盖 
 		private float _baseFov;
@@ -65,12 +61,8 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
         private float _effectFovOffset;
         private float _currentFovSmoothTime;
 
+        private readonly List<CameraKick> _fovKicks = new(8);
         private float _fovKickOffset;
-        private float _targetFovKickOffset;
-        private float _fovKickVelocity;
-        private float _fovKickSmoothTime;
-        private float _fovKickReleaseSmoothTime;
-        private float _fovKickHoldRemaining;
 
         #endregion
 
@@ -80,10 +72,12 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
         public float CurrentYaw => _currentYaw;
 
         /// <summary>包含基础缩放、持续修饰器和瞬时冲击的当前观察高度 </summary>
-        public float CurrentViewHeight => _currentViewHeight;
+        public float CurrentViewHeight =>
+            Mathf.Clamp(_currentViewHeight + _zoomKickOffset, _minViewHeight, _maxViewHeight);
 
         /// <summary>包含基础 FOV、持续修饰器和瞬时冲击的当前视野角 </summary>
-        public float CurrentFov => _currentFov;
+        public float CurrentFov =>
+            Mathf.Clamp(_currentFov + _fovKickOffset, _minFov, _maxFov);
 
         /// <summary>输入命令累计后的目标世界 Yaw 角 </summary>
         public float TargetYaw => _targetYaw;
@@ -136,12 +130,8 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
             RecalculateZoomModifier();
             _currentZoomSmoothTime = _baseZoomSmoothTime;
 
+            _zoomKicks.Clear();
             _zoomKickOffset = 0f;
-            _targetZoomKickOffset = 0f;
-            _zoomKickVelocity = 0f;
-            _zoomKickSmoothTime = _baseZoomSmoothTime;
-            _zoomKickReleaseSmoothTime = _baseZoomSmoothTime;
-            _zoomKickHoldRemaining = 0f;
 
             _baseFov = Mathf.Clamp(baseFov, _minFov, _maxFov);
             _currentFov = _baseFov;
@@ -153,12 +143,8 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
             RecalculateFovModifier();
             _currentFovSmoothTime = _baseFovSmoothTime;
 
+            _fovKicks.Clear();
             _fovKickOffset = 0f;
-            _targetFovKickOffset = 0f;
-            _fovKickVelocity = 0f;
-            _fovKickSmoothTime = _baseFovSmoothTime;
-            _fovKickReleaseSmoothTime = _baseFovSmoothTime;
-            _fovKickHoldRemaining = 0f;
         }
 
         /// <summary>输入的是最终角度增量，Motion 不关心这个值来自 Q/E 还是其他输入 </summary>
@@ -194,24 +180,10 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
 			_currentZoomSmoothTime = Mathf.Max(0f, smoothTime);
         }
 
-		/// <summary>
-		/// 添加一次瞬时Zoom Kick，连续射击时可以累积
-		/// holdTime控制当前使用谁的Smooth参数，前两个float为具体使用的Smooth参数
-		/// </summary>
-		/// <param name="offset"></param> 偏移量
-		/// <param name="attackSmoothTime"></param> 冲击建立的有多快
-		/// <param name="releaseSmoothTime"></param> 冲击消失的有多快
-		/// <param name="holdTime"></param> 所有冲击什么时候切到Release状态(他能维持多久)
-        //Kick本身只取最新值，旧Kick的参数会在新Kick到时被覆盖，这里只累加了Offset
-		//比如Remaining这里直接取Max,会延长旧Kick的生命周期，这是当前架构的取舍
-		public void PlayZoomKick(float offset, float attackSmoothTime, float releaseSmoothTime, float holdTime = 0.03f)
+        /// <summary>添加有独立建立和释放时间的观察高度冲击。</summary>
+        public void PlayZoomKick(float offset, float attackSmoothTime, float releaseSmoothTime, float holdTime = 0.03f)
         {
-            //这里没有直接覆盖，而是+=，允许了Kick Effect的相互叠加
-            _targetZoomKickOffset += offset;
-            _zoomKickSmoothTime = Mathf.Max(0f, attackSmoothTime);
-            _zoomKickReleaseSmoothTime = Mathf.Max(0f, releaseSmoothTime);
-            
-            _zoomKickHoldRemaining = Mathf.Max(_zoomKickHoldRemaining, holdTime);
+            _zoomKicks.Add(new CameraKick(offset, attackSmoothTime, releaseSmoothTime, holdTime));
         }
 
         /// <summary>设置持续 FOV Modifier，例如 Aim 时持续缩小视野 </summary>
@@ -237,10 +209,7 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
         /// </summary>
         public void PlayFovKick(float offset, float attackSmoothTime, float releaseSmoothTime, float holdTime = 0.03f)
         {
-            _targetFovKickOffset += offset;
-            _fovKickSmoothTime = Mathf.Max(0f, attackSmoothTime);
-            _fovKickReleaseSmoothTime = Mathf.Max(0f, releaseSmoothTime);
-            _fovKickHoldRemaining = Mathf.Max(_fovKickHoldRemaining, holdTime);
+            _fovKicks.Add(new CameraKick(offset, attackSmoothTime, releaseSmoothTime, holdTime));
         }
 
         /// <summary>推进纯计算状态，由 Controller 每帧调用 </summary>
@@ -257,13 +226,9 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
                 Mathf.Infinity,
                 deltaTime);
 
-			//更新瞬时Kick状态，这里先平滑了一次_zoomKickOffset，这里是第一次平滑
-			UpdateZoomKick(deltaTime);
-            UpdateFovKick(deltaTime);
-
-			//三层数值求和得出targetViewHeight
-			float targetViewHeight = ResolveFinalViewHeight();
-			//Current Zoom向最终Target平滑，这里是第二次平滑
+            _zoomKickOffset = TickKicks(_zoomKicks, deltaTime);
+            _fovKickOffset = TickKicks(_fovKicks, deltaTime);
+            float targetViewHeight = ResolveViewHeightWithModifiers();
 			_currentViewHeight = Mathf.SmoothDamp(
                 _currentViewHeight,
                 targetViewHeight,
@@ -273,7 +238,7 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
                 deltaTime);
 
 			//求最终 FOV Target
-			float targetFov = ResolveFinalFov();
+            float targetFov = ResolveFovWithModifiers();
 			//Current FOV向最终Target平滑
 			_currentFov = Mathf.SmoothDamp(
                 _currentFov,
@@ -288,67 +253,73 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
         public void Snap()
         {
             _currentYaw = _targetYaw;
-            _currentViewHeight = ResolveFinalViewHeight();
-            _currentFov = ResolveFinalFov();
+            _currentViewHeight = ResolveViewHeightWithModifiers();
+            _currentFov = ResolveFovWithModifiers();
 
             _yawVelocity = 0f;
             _heightVelocity = 0f;
             _fovVelocity = 0f;
-
-            _zoomKickVelocity = 0f;
-            _fovKickVelocity = 0f;
         }
 
         #endregion
 
         #region Calculation Helpers
-        private void UpdateZoomKick(float deltaTime)
+        private static float TickKicks(List<CameraKick> kicks, float deltaTime)
         {
-			//Remaining是HoldTime，管理状态具体的持续时间
-            //Remaining跑完后，之后用ReleaseSmoothTime往0做平滑(Kick失效后的回正)
-			if (_zoomKickHoldRemaining > 0f)
+            float total = 0f;
+            for (int i = kicks.Count - 1; i >= 0; i--)
             {
-				//KickSmoothTime初始存的是attackSmoothTime，以此做平滑
-				_zoomKickHoldRemaining -= deltaTime;
-
-                if (_zoomKickHoldRemaining <= 0f)
+                CameraKick kick = kicks[i];
+                if (!kick.Tick(deltaTime))
                 {
-					//Remaining跑完后开始Release阶段，用ReleaseSmoothTime更新_zoomKickSmoothTime
-					//类似隐式状态机，由HoldRemaining、TargetKickOffset和当前SmoothTime共同隐式表达Kick所处阶段。
-					_targetZoomKickOffset = 0f;
-                    _zoomKickSmoothTime = _zoomKickReleaseSmoothTime;
+                    kicks.RemoveAt(i);
+                    continue;
                 }
+
+                kicks[i] = kick;
+                total += kick.CurrentOffset;
             }
 
-            _zoomKickOffset = Mathf.SmoothDamp(
-                _zoomKickOffset,
-                _targetZoomKickOffset,
-                ref _zoomKickVelocity,
-                _zoomKickSmoothTime,
-                Mathf.Infinity,
-                deltaTime);
+            return total;
         }
 
-        private void UpdateFovKick(float deltaTime)
+        private struct CameraKick
         {
-            if (_fovKickHoldRemaining > 0f)
-            {
-                _fovKickHoldRemaining -= deltaTime;
+            private readonly float _offset;
+            private readonly float _attackSmoothTime;
+            private readonly float _releaseSmoothTime;
+            private float _holdRemaining;
+            private float _velocity;
 
-                if (_fovKickHoldRemaining <= 0f)
-                {
-                    _targetFovKickOffset = 0f;
-                    _fovKickSmoothTime = _fovKickReleaseSmoothTime;
-                }
+            public float CurrentOffset { get; private set; }
+
+            public CameraKick(float offset, float attackSmoothTime, float releaseSmoothTime, float holdTime)
+            {
+                _offset = offset;
+                _attackSmoothTime = Mathf.Max(0f, attackSmoothTime);
+                _releaseSmoothTime = Mathf.Max(0f, releaseSmoothTime);
+                _holdRemaining = Mathf.Max(0f, holdTime);
+                CurrentOffset = _holdRemaining > 0f && _attackSmoothTime > 0f ? 0f : offset;
+                _velocity = 0f;
             }
 
-            _fovKickOffset = Mathf.SmoothDamp(
-                _fovKickOffset,
-                _targetFovKickOffset,
-                ref _fovKickVelocity,
-                _fovKickSmoothTime,
-                Mathf.Infinity,
-                deltaTime);
+            public bool Tick(float deltaTime)
+            {
+                float attackTime = Mathf.Min(deltaTime, _holdRemaining);
+                if (attackTime > 0f)
+                {
+                    CurrentOffset = Mathf.SmoothDamp(CurrentOffset, _offset, ref _velocity,
+                        _attackSmoothTime, Mathf.Infinity, attackTime);
+                    _holdRemaining -= attackTime;
+                    deltaTime -= attackTime;
+                }
+
+                if (deltaTime > 0f)
+                    CurrentOffset = Mathf.SmoothDamp(CurrentOffset, 0f, ref _velocity,
+                        _releaseSmoothTime, Mathf.Infinity, deltaTime);
+
+                return _holdRemaining > 0f || Mathf.Abs(CurrentOffset) > 0.0001f;
+            }
         }
 
         private void RecalculateZoomModifier()
@@ -367,18 +338,18 @@ namespace ProjectGame.HotFix.Gameplay.CameraSystem
                 _effectFovOffset += offset;
         }
 
-        private float ResolveFinalViewHeight()
+        private float ResolveViewHeightWithModifiers()
         {
             return Mathf.Clamp(
-                _targetViewHeight + _effectZoomOffset + _zoomKickOffset,
+                _targetViewHeight + _effectZoomOffset,
                 _minViewHeight,
                 _maxViewHeight);
         }
 
-        private float ResolveFinalFov()
+        private float ResolveFovWithModifiers()
         {
             return Mathf.Clamp(
-                _baseFov + _effectFovOffset + _fovKickOffset,
+                _baseFov + _effectFovOffset,
                 _minFov,
                 _maxFov);
         }

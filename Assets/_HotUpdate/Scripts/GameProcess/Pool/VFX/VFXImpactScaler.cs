@@ -55,9 +55,9 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// </summary>
         public void ApplyWeight(float baseWeight)
         {
-            EnsureCached();
+            CacheOriginalState();
 
-            float finalWeight = Mathf.Max(0f, baseWeight) * Mathf.Max(0f, _visualMultiplier);
+            float finalWeight = Mathf.Max(0f, baseWeight) * _visualMultiplier;
 
             _main.startSizeMultiplier =
                 _originalStartSizeMultiplier * _baseSizeMultiplier * finalWeight;
@@ -86,7 +86,7 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
         /// </summary>
         public void ResetToOriginal()
         {
-            EnsureCached();
+            CacheOriginalState();
 
             _main.startSizeMultiplier = _originalStartSizeMultiplier;
             _main.startSpeedMultiplier = _originalStartSpeedMultiplier;
@@ -150,12 +150,6 @@ namespace ProjectGame.HotFix.Gameplay.Pooling
                         original.curveMax),
                 _ => original,
             };
-        }
-
-        private void EnsureCached()
-        {
-            if (!_isCached)
-                CacheOriginalState();
         }
     }
 }

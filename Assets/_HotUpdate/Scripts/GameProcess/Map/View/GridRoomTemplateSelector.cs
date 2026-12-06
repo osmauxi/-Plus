@@ -15,12 +15,6 @@ namespace ProjectGame.HotFix.Gameplay.Map.View
             IReadOnlyList<RoomTemplateConfig> templates,
             ConnectionPresentationMode connectionPresentationMode)
         {
-            if (layout == null)
-                throw new ArgumentNullException(nameof(layout));
-
-            if (templates == null || templates.Count == 0)
-                throw new ArgumentException("房间模板列表不能为空 ", nameof(templates));
-
             List<MapRoomBuildDefinition> buildRooms = new List<MapRoomBuildDefinition>(layout.Rooms.Count);
 
             for (int i = 0; i < layout.Rooms.Count; i++)
@@ -60,20 +54,10 @@ namespace ProjectGame.HotFix.Gameplay.Map.View
 
             for (int i = 0; i < neighborIds.Count; i++)
             {
-                if (!layout.TryGetRoom(neighborIds[i], out MapRoomDefinition neighbor))
-                    throw new InvalidOperationException($"Room {room.RoomId} 引用了不存在的邻居：{neighborIds[i]}");
-
+                layout.TryGetRoom(neighborIds[i], out MapRoomDefinition neighbor);
                 Vector3 offset = neighbor.WorldPosition - room.WorldPosition;
 
-                //GridGraph的连接必须是水平或垂直方向 
-                //出现明显斜向偏移，说明布局数据不符合当前选择器规范 
-                bool hasX = Mathf.Abs(offset.x) > 0.01f;
-                bool hasZ = Mathf.Abs(offset.z) > 0.01f;
-
-                if (hasX == hasZ)
-                    throw new InvalidOperationException($"Room {room.RoomId} 到 Room {neighbor.RoomId} 不是有效的网格正交连接 ");
-
-                if (hasX)
+                if (Mathf.Abs(offset.x) > Mathf.Abs(offset.z))
                     mask |= offset.x > 0f ? ConnectorMask.East : ConnectorMask.West;
                 else
                     mask |= offset.z > 0f ? ConnectorMask.North : ConnectorMask.South;
@@ -122,8 +106,8 @@ namespace ProjectGame.HotFix.Gameplay.Map.View
                     $"找不到兼容房间模板：Room={room.RoomId}，Type={room.RoomType}，" +
                     $"Strategy={strategyType}，Mask={requiredWorldMask}");
 
-            //每个房间使用独立随机种子 
-            //即使以后调整其他房间的选择顺序，也不会改变当前房间的结果 
+            // 每个房间使用独立随机种子
+            // 即使以后调整其他房间的选择顺序，也不会改变当前房间的结果
             int roomSeed = unchecked(mapSeed * 486187739 + room.RoomId * 16777619 + (int)room.RoomType * 7919);
             System.Random random = new System.Random(roomSeed);
 
@@ -159,9 +143,6 @@ namespace ProjectGame.HotFix.Gameplay.Map.View
         /// <summary>
         /// 按照模板给出的权重进行加权随机抽取
         /// </summary>
-        /// <param name="candidates"></param>
-        /// <param name="random"></param>
-        /// <returns></returns>
         private static TemplateCandidate SelectWeightedCandidate(List<TemplateCandidate> candidates, System.Random random)
         {
             float totalWeight = 0f;
@@ -182,6 +163,7 @@ namespace ProjectGame.HotFix.Gameplay.Map.View
 
             return candidates[candidates.Count - 1];
         }
+
         /// <summary>
         /// 在过滤和挑选的中间阶段使用，代表一个合格模板
         /// </summary>
@@ -196,6 +178,7 @@ namespace ProjectGame.HotFix.Gameplay.Map.View
                 ValidRotations = validRotations;
             }
         }
+
         /// <summary>
         /// 在SelectTemplate方法的最后输出阶段使用，代表经过权重随机抽取后的最终决定
         /// </summary>

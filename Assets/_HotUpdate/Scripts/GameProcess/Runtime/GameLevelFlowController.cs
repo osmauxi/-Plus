@@ -35,7 +35,6 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
         [SerializeField, Min(1)] private int _playerSpawnAttemptsPerPoint = 64;
         [SerializeField, Min(0f)] private float _playerGroundOffset = 0f;
 
-        private NetworkManager _networkManager;
         private GameStateController _gameStateController;
         private readonly RoomGroundPointSampler _groundSampler = new();
         private readonly List<Vector3> _sampledPlayerPositions = new(4);
@@ -56,27 +55,11 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            _networkManager = NetworkManager.Singleton;
             _gameStateController = GameStateController.Instance;
-
-            if (_networkManager == null || !_networkManager.IsListening)
-                throw new InvalidOperationException("NGO 尚未启动 ");
-
-            if (_gameStateController == null || !_gameStateController.IsSpawned)
-                throw new InvalidOperationException("GameStateController 尚未准备完成 ");
-
-            if (_mapGenerationController == null || !_mapGenerationController.IsInitialized)
-                throw new InvalidOperationException("MapGenerationController 尚未初始化 ");
-
-            if (_mapVisualBuilder == null || !_mapVisualBuilder.IsInitialized)
-                throw new InvalidOperationException("MapVisualBuilder 尚未初始化 ");
-
-            if (_playerSpawnController == null || !_playerSpawnController.IsInitialized)
-                throw new InvalidOperationException("PlayerSpawnController 尚未初始化 ");
 
             // LocalEvent 是本机事件 
             // 只有 Server 才拥有 Gameplay Flow 决策权，所以只有 Server 订阅 
-            if (_networkManager.IsServer)
+            if (NetworkManager.Singleton.IsServer)
                 _nextLevelSubscription = LocalEvents.Subscribe<NextLevelRequestedEvent>(HandleNextLevelRequested);
 
             _flowCts = new CancellationTokenSource();
@@ -95,9 +78,6 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
         /// </summary>
         public async UniTask StartInitialLevelAsync(CancellationToken cancellationToken)
         {
-            EnsureInitialized();
-            EnsureServer();
-
             if (_runStarted)
                 throw new InvalidOperationException("Gameplay Run 已经启动 ");
 
@@ -116,9 +96,6 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
 
         private void HandleNextLevelRequested(NextLevelRequestedEvent _)
         {
-            if (!IsInitialized || !_networkManager.IsServer)
-                return;
-
             if (!_runStarted || _isTransitioning)
                 return;
 
@@ -134,21 +111,7 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
 
             try
             {
-                _gameStateController.ChangeStateServer(GameState.MapGenerating);
-                _gameStateController.IncreaseLevelServer();
-
-                int level = _gameStateController.CurrentLevel;
-
-                MapBuildResult result = await _mapGenerationController.GenerateAndBuildAsync(
-                    level,
-                    GameSessionContext.PlayerCount,
-                    cancellationToken);
-
-                IReadOnlyList<SpawnPose> spawnPoints = ResolveStartRoomSpawnPoints(result);
-
-                _playerSpawnController.RepositionPlayers(spawnPoints);
-
-                _gameStateController.ChangeStateServer(GameState.GamePlaying);
+                await BuildLevelAsync(false, cancellationToken);
             }
             catch (OperationCanceledException)
             {
@@ -166,6 +129,8 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
         private async UniTask BuildLevelAsync(bool initialLevel, CancellationToken cancellationToken)
         {
             _gameStateController.ChangeStateServer(GameState.MapGenerating);
+            if (!initialLevel)
+                _gameStateController.IncreaseLevelServer();
 
             int level = _gameStateController.CurrentLevel;
 
@@ -181,9 +146,6 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
                 await _playerSpawnController.SpawnInitialPlayersAsync(spawnPoints, cancellationToken);
                 // Network Spawn 完成后还要等待每个 Peer 的角色、武器和 Animator 异步装载 
                 // 在屏障结束前保持 MapGenerating，InputManager 不会开放 Gameplay 输入 
-                if (GameRuntimeBootstrap.Instance == null)
-                    throw new InvalidOperationException("GameRuntimeBootstrap 不存在，无法等待 PlayerRuntime Ready ");
-
                 await GameRuntimeBootstrap.Instance.WaitUntilAllPlayerRuntimesReadyAsync(cancellationToken);
             }
             else
@@ -237,7 +199,6 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
             _runStarted = false;
             _isTransitioning = false;
 
-            _networkManager = null;
             _gameStateController = null;
             _sampledPlayerPositions.Clear();
             _sampledPlayerPoses.Clear();
@@ -247,18 +208,6 @@ namespace ProjectGame.HotFix.Gameplay.Runtime
             Debug.Log($"[{nameof(GameLevelFlowController)}] 已关闭 ");
 
             return UniTask.CompletedTask;
-        }
-
-        private void EnsureInitialized()
-        {
-            if (!IsInitialized)
-                throw new InvalidOperationException($"{nameof(GameLevelFlowController)} 尚未初始化 ");
-        }
-
-        private void EnsureServer()
-        {
-            if (_networkManager == null || !_networkManager.IsServer)
-                throw new InvalidOperationException("只有 Server 可以驱动关卡流程 ");
         }
     }
 }

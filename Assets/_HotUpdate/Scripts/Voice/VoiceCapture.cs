@@ -94,7 +94,7 @@ namespace ProjectGame.HotFix.Voice
 
         public bool TryReadLatestFrame(float[] frameBuffer)
         {
-            if (!_isRecording || _microphoneClip == null)
+            if (!_isRecording)
                 return false;
 
             string device = string.IsNullOrEmpty(_deviceName) ? null : _deviceName;
@@ -172,7 +172,7 @@ namespace ProjectGame.HotFix.Voice
 
             float targetGain = voiceDetected
                 ? Mathf.Clamp(
-                    _targetVoiceRms / Mathf.Max(LastInputRms, 0.0001f),
+                    _targetVoiceRms / LastInputRms,
                     0.65f,
                     _maximumAutoGain)
                 : (gateOpen ? _automaticGain : 1f);

@@ -1,0 +1,2 @@
+[BloodParticleValidation] PASS unity=2022.3.44f1c1 platform=WindowsPlayer editor=False run=1 ticks=450 hash=2360B998 ready=237 stage=3 sword=162 impact=312 survivors=153 hits=162 left=0 free=4096 run=2 ticks=450 hash=2360B998 ready=237 stage=3 sword=162 impact=312 survivors=153 hits=162 left=0 free=4096
+[BloodParticleValidation] Exit: bootstrapOnly=False waited=False frame=221912

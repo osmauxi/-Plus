@@ -1,0 +1,22 @@
+{
+  "Status": "PASS",
+  "Cases": 30,
+  "Example": [
+    {
+      "block": 0,
+      "SettledCount": 0,
+      "ExpiredCount": 2
+    },
+    {
+      "block": 1,
+      "SettledCount": 1,
+      "ExpiredCount": 0
+    },
+    {
+      "block": 2,
+      "SettledCount": 0,
+      "ExpiredCount": 2
+    }
+  ],
+  "Scope": "Editor correctness only; no Player performance claim"
+}

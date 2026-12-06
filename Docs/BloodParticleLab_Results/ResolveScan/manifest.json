@@ -1,0 +1,26 @@
+{
+  "ArchivedUtc": "2026-11-29T06:29:57.6217684Z",
+  "ReportSha256": "E3AA4E22E8DF319ACC2DAC8C9BA25506A7BA177F05036FE1B6247BCBFF3836AB",
+  "LosslessGzipVerified": true,
+  "ReportUnity": "2022.3.44f1c1",
+  "Cpu": "Intel(R) Core(TM) i9-14900HX",
+  "LogicalProcessors": 32,
+  "JobWorkers": 31,
+  "StopwatchFrequency": 10000000,
+  "Development": false,
+  "ProfilerEnabled": false,
+  "BinaryHashes": [
+    {
+      "Path": "BenchmarkBuild/BloodParticleResolveScan/BloodParticleBenchmark.exe",
+      "Sha256": "AA5EC98577CFB652BF0AFDDDC4674EEC5F2BD0B3C94543BDAD0F039B01A25130"
+    },
+    {
+      "Path": "BenchmarkBuild/BloodParticleResolveScan/GameAssembly.dll",
+      "Sha256": "E9EC13F9D8538F57A1AB07610C0F08C55CA5B83AF3494B0D7265991F10B9C9B9"
+    },
+    {
+      "Path": "BenchmarkBuild/BloodParticleResolveScan/BloodParticleBenchmark_Data/Plugins/x86_64/lib_burst_generated.dll",
+      "Sha256": "4728A3983400B5EAF27228276C7129A116F680B297629C9F38658A33D068A071"
+    }
+  ]
+}

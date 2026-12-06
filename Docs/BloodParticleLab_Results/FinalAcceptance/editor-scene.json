@@ -1,0 +1,14 @@
+{
+  "Scene": "Assets/_HotUpdate/Scenes/Tests/SystemSandbox.unity",
+  "Synchronous": true,
+  "Tick": 450,
+  "Checksum": "D5CAD392",
+  "PeakChargeStage": 3,
+  "PeakSword": 162,
+  "ImpactTick": 312,
+  "SurvivorsAfterFirstImpact": 153,
+  "TotalImpacts": 162,
+  "Count": 0,
+  "FreeCount": 4096,
+  "DroppedSpawns": 0
+}

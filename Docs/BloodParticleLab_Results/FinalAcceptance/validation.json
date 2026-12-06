@@ -1,0 +1,9 @@
+{
+  "Measurements": 126,
+  "Cases": 21,
+  "TimedSteps": 63396.0,
+  "RepeatedChecksumsMatch": true,
+  "RawMeansVerified": true,
+  "DefaultExecution": "Synchronous Burst Run",
+  "ParallelPath": "Benchmark selects runJobsSynchronously=false explicitly"
+}

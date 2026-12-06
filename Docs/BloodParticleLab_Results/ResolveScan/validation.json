@@ -1,0 +1,10 @@
+{
+  "Measurements": 168,
+  "RawSamples": 84528.0,
+  "PlainReleaseWithoutProfiler": true,
+  "AllThreeBurstModesMatch": true,
+  "RepeatedOutputsMatch": true,
+  "RawTimingMeansMatch": true,
+  "Scope": "World.Step only; emission, physics, rendering, replay hash and report allocation excluded",
+  "ResolveScope": "First three modes use native resolve scan; BurstRunLegacyResolve retains original hot-update loops. Compare BurstRun with BurstRunLegacyResolve for the combined scan/output-boundary change."
+}

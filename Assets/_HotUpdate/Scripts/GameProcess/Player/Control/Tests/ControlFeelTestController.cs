@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using ProjectGame.HotFix.Config;
 using ProjectGame.HotFix.Core.Events;
 using ProjectGame.HotFix.Gameplay.CameraSystem;
 using ProjectGame.HotFix.Gameplay.Events;
@@ -10,7 +11,10 @@ using ProjectGame.HotFix.Gameplay.Player.Stamina;
 using ProjectGame.HotFix.Gameplay.Player.State;
 using ProjectGame.HotFix.Gameplay.Player.Sync;
 using Cinemachine;
+using ProjectGame.HotFix.Gameplay.Input;
+using ProjectGame.HotFix.Gameplay.Pooling;
 using UnityEngine;
+using UnityEngine.AddressableAssets;
 using UnityEngine.InputSystem;
 
 namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
@@ -24,6 +28,8 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
     [DisallowMultipleComponent]
     public sealed class ControlFeelTestController : MonoBehaviour
     {
+        internal const string HitBloodPoolId = "HitBlood";
+
         [Header("正式移动规则")]
         [SerializeField] private PlayerMovementConfig _movementConfig = new();
         [SerializeField] private PlayerStaminaConfig _staminaConfig = new();
@@ -32,11 +38,11 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
 
         [Header("镜头响应")]
         [Min(0f)] [SerializeField] private float _shotFovKick = 2.2f;
-        [Min(0f)] [SerializeField] private float _shotZoomKick = -0.45f;
+        [SerializeField] private float _shotZoomKick = -0.45f;
         [Min(0f)] [SerializeField] private float _shotShakeStrength = 1.2f;
-
-        [Header("测试场景比例")]
-        [SerializeField] private Vector3 _targetScale = new(1.8f, 3f, 1.8f);
+        [Min(0.01f)] [SerializeField] private float _shotShakeDuration = 0.14f;
+        [Tooltip("横轴为单次抖动的归一化时间，纵轴为强度倍率。")]
+        [SerializeField] private AnimationCurve _shotShakeCurve = new();
 
         [Header("射击反馈")]
         [Min(0.01f)] [SerializeField] private float _fireInterval = 0.12f;
@@ -44,7 +50,12 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
         [Min(0.01f)] [SerializeField] private float _tracerLifetime = 0.045f;
         [SerializeField] private AudioClip _shotClip;
 
-        private readonly List<ControlFeelTestTarget> _targets = new();
+        [Header("测试靶")]
+        [SerializeField] private GameObject _targetPrefab;
+        [SerializeField] private Vector3 _targetScale = new(1.8f, 3f, 1.8f);
+        [SerializeField] private BloodParticleLab _bloodLab;
+
+        private int _targetCount;
         private CharacterController _playerController;
         private Transform _player;
         private Transform _visualRoot;
@@ -53,9 +64,13 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
         private Camera _aimReferenceCamera;
         private PlayerCameraController _cameraController;
         private CinemachineImpulseSource _shotImpulseSource;
+        private LocalVFXPool _impactPool;
+        private Material _targetFlashMaterial;
         private IDisposable _aimReferenceCameraSubscription;
         private AudioSource _audioSource;
         private Light _muzzleLight;
+        private Material _tracerMaterial;
+        private readonly List<ShotTracer> _tracers = new();
         private float _fireTimer;
         private int _shotCount;
         private Vector3 _aimDirection = Vector3.forward;
@@ -71,6 +86,7 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
         {
             DisableRuntimeFlowForTest();
             BuildTestSceneIfNeeded();
+            _tracerMaterial = CreateMaterial(new Color(1f, 0.74f, 0.2f));
 
             CharacterControllerPlayerBody body =
                 new(_player, _playerController);
@@ -101,16 +117,46 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
             InitializeCameraAsync().Forget();
         }
 
-        private static void DisableRuntimeFlowForTest()
+        private void Start()
+        {
+            if (_targetPrefab != null && _bloodLab == null)
+                PrepareImpactPoolAsync().Forget();
+        }
+
+        private async UniTaskVoid PrepareImpactPoolAsync()
+        {
+            CancellationToken cancellationToken = this.GetCancellationTokenOnDestroy();
+            const string configAddress = "Config_LocalVFXPool";
+            var configHandle = Addressables.LoadAssetAsync<TextAsset>(configAddress);
+            try
+            {
+                TextAsset config = await configHandle.ToUniTask(cancellationToken: cancellationToken);
+                ConfigManager configs = ConfigManager.Instance;
+                configs.RegisterTable(configs.LoadTable<Config_LocalVFXPool>(config.bytes));
+            }
+            finally
+            {
+                Addressables.Release(configHandle);
+            }
+
+            LocalVFXPool pool = FindFirstObjectByType<LocalVFXPool>();
+            await pool.InitializeAsync(cancellationToken);
+            await pool.PreparePoolAsync(HitBloodPoolId, cancellationToken);
+            _impactPool = pool;
+        }
+
+        private void DisableRuntimeFlowForTest()
         {
             GameObject gameRoot = GameObject.Find("GameRoot_Test");
             if (gameRoot == null)
                 return;
 
             Transform cameraRig = gameRoot.transform.Find("PlayerCameraRig");
+            Transform input = gameRoot.transform.Find("InputManager");
+            Transform vfxPool = _targetPrefab != null ? gameRoot.transform.Find("LocalVFXPool") : null;
             foreach (Transform child in gameRoot.transform)
             {
-                if (child != cameraRig)
+                if (child != cameraRig && child != input && child != vfxPool)
                     child.gameObject.SetActive(false);
             }
         }
@@ -123,8 +169,14 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
 
             CollectInput();
             AdvanceSimulation(deltaTime);
+            HideExpiredTracers();
             UpdateFire(deltaTime);
             UpdateMuzzleFlash(deltaTime);
+            if (_bloodLab != null)
+            {
+                Vector3 forward = _aimDirection.sqrMagnitude > 0f ? _aimDirection : _player.forward;
+                _bloodLab.SimulateFrame(deltaTime, _player.position, _simulation.MotionState.Velocity, forward);
+            }
 
             if (Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
                 ResetPlayer();
@@ -232,6 +284,9 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
 
         private void UpdateFire(float deltaTime)
         {
+            if (_targetPrefab != null && _bloodLab == null && _impactPool == null)
+                return;
+
             if (!_latestInput.AimHeld || !_latestInput.FireHeld)
             {
                 _fireTimer = 0f;
@@ -277,16 +332,26 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
             Vector3 start = shotMuzzle != null
                 ? shotMuzzle.position
                 : _player.position + Vector3.up * 1.3f;
-            Vector3 end = start + _aimDirection * _shotDistance;
-            if (Physics.Raycast(start, _aimDirection, out RaycastHit hit, _shotDistance))
+            Vector3 shotDirection = Flatten(_aimWorldPosition - start).normalized;
+            if (Vector3.Dot(shotDirection, _aimDirection) <= 0f)
+                shotDirection = _aimDirection;
+            Vector3 end = start + shotDirection * _shotDistance;
+            if (Physics.Raycast(start, shotDirection, out RaycastHit hit, _shotDistance,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             {
                 end = hit.point;
-                ControlFeelTestTarget target = hit.collider.GetComponent<ControlFeelTestTarget>();
+                ControlFeelTestTarget target = hit.collider.GetComponentInParent<ControlFeelTestTarget>();
                 if (target != null)
+                {
                     target.Hit();
+                    if (_bloodLab != null)
+                        _bloodLab.EnqueueImpact(hit.point, hit.normal);
+                    else if (_impactPool != null)
+                        _impactPool.Play(HitBloodPoolId, hit.point, Quaternion.LookRotation(hit.normal));
+                }
             }
 
-            StartCoroutine(ShowTracer(start, end));
+            ShowTracer(start, end);
         }
 
         private void UpdateMuzzleFlash(float deltaTime)
@@ -314,28 +379,62 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
             if (_shotImpulseSource == null || _shotShakeStrength <= 0f)
                 return;
 
-            Vector3 direction = Flatten(_aimDirection);
-            if (direction.sqrMagnitude <= 0.0001f)
-                direction = Flatten(_player.forward);
-            if (direction.sqrMagnitude <= 0.0001f)
-                direction = Vector3.forward;
+            Vector3 direction = _aimDirection.sqrMagnitude > 0.0001f ? _aimDirection : _player.forward;
+            Vector3 cameraDirection = _camera.transform.InverseTransformDirection(direction);
 
             _shotImpulseSource.GenerateImpulseWithVelocity(
-                -direction.normalized * _shotShakeStrength);
+                -cameraDirection.normalized * _shotShakeStrength);
         }
 
-        private System.Collections.IEnumerator ShowTracer(Vector3 start, Vector3 end)
+        private void ShowTracer(Vector3 start, Vector3 end)
         {
+            float hideAt = Time.time + _tracerLifetime;
+            for (int i = 0; i < _tracers.Count; i++)
+            {
+                LineRenderer available = _tracers[i].Renderer;
+                if (available.enabled)
+                    continue;
+
+                available.SetPosition(0, start);
+                available.SetPosition(1, end);
+                available.enabled = true;
+                _tracers[i] = new ShotTracer(available, hideAt);
+                return;
+            }
+
             GameObject tracerObject = new("ShotTracer");
+            tracerObject.transform.SetParent(transform, false);
             LineRenderer tracer = tracerObject.AddComponent<LineRenderer>();
             tracer.startWidth = 0.045f;
             tracer.endWidth = 0.012f;
             tracer.positionCount = 2;
-            tracer.material = CreateMaterial(new Color(1f, 0.74f, 0.2f));
+            tracer.sharedMaterial = _tracerMaterial;
             tracer.SetPosition(0, start);
             tracer.SetPosition(1, end);
-            yield return new WaitForSeconds(_tracerLifetime);
-            Destroy(tracerObject);
+            _tracers.Add(new ShotTracer(tracer, hideAt));
+        }
+
+        private void HideExpiredTracers()
+        {
+            float now = Time.time;
+            for (int i = 0; i < _tracers.Count; i++)
+            {
+                ShotTracer tracer = _tracers[i];
+                if (tracer.Renderer.enabled && now >= tracer.HideAt)
+                    tracer.Renderer.enabled = false;
+            }
+        }
+
+        private readonly struct ShotTracer
+        {
+            public readonly LineRenderer Renderer;
+            public readonly float HideAt;
+
+            public ShotTracer(LineRenderer renderer, float hideAt)
+            {
+                Renderer = renderer;
+                HideAt = hideAt;
+            }
         }
 
         private void HandleAimReferenceCameraChanged(
@@ -346,6 +445,9 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
 
         private async UniTaskVoid InitializeCameraAsync()
         {
+            InputManager input = FindFirstObjectByType<InputManager>();
+            await input.InitializeAsync(CancellationToken.None);
+            input.SetBaseContext(InputContext.Gameplay);
             await _cameraController.InitializeAsync(CancellationToken.None);
 
             LocalEvents.Publish(new GameplayCameraTargetRequestedEvent(
@@ -358,6 +460,11 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
 
         private void OnDestroy()
         {
+            if (_targetFlashMaterial != null)
+                Destroy(_targetFlashMaterial);
+            if (_tracerMaterial != null)
+                Destroy(_tracerMaterial);
+
             _aimReferenceCameraSubscription?.Dispose();
             _aimReferenceCameraSubscription = null;
 
@@ -372,6 +479,7 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
             _simulationTick = 0u;
             _simulationAccumulator = 0f;
             _latestInput = PlayerInputCommand.CreateNeutral(0u);
+            _bloodLab?.ResetLab();
             LocalEvents.Publish<GameplayCameraSnapRequestedEvent>();
         }
 
@@ -420,7 +528,7 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
                 cameraObject.AddComponent<AudioListener>();
             }
 
-            if (GameObject.Find("ControlFeelGround") == null)
+            if (_targetPrefab == null && GameObject.Find("ControlFeelGround") == null)
             {
                 GameObject ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
                 ground.name = "ControlFeelGround";
@@ -449,13 +557,18 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
             if (_shotImpulseSource == null)
             {
                 _shotImpulseSource = gameObject.AddComponent<CinemachineImpulseSource>();
-                _shotImpulseSource.m_ImpulseDefinition.m_ImpulseChannel = 1;
-                _shotImpulseSource.m_ImpulseDefinition.m_ImpulseType =
-                    CinemachineImpulseDefinition.ImpulseTypes.Uniform;
-                _shotImpulseSource.m_ImpulseDefinition.m_ImpulseShape =
-                    CinemachineImpulseDefinition.ImpulseShapes.Recoil;
-                _shotImpulseSource.m_ImpulseDefinition.m_ImpulseDuration = 0.14f;
-                _shotImpulseSource.m_ImpulseDefinition.m_AmplitudeGain = 1f;
+                CinemachineImpulseDefinition impulse = _shotImpulseSource.m_ImpulseDefinition;
+                impulse.m_ImpulseChannel = 1;
+                impulse.m_ImpulseType = CinemachineImpulseDefinition.ImpulseTypes.Uniform;
+                impulse.m_ImpulseShape = CinemachineImpulseDefinition.ImpulseShapes.Recoil;
+                impulse.m_ImpulseDuration = _shotShakeDuration;
+                impulse.m_AmplitudeGain = 1f;
+
+                if (_shotShakeCurve.length >= 2)
+                {
+                    impulse.m_ImpulseShape = CinemachineImpulseDefinition.ImpulseShapes.Custom;
+                    impulse.m_CustomImpulseShape = _shotShakeCurve;
+                }
             }
 
             if (_muzzleLight == null)
@@ -468,32 +581,48 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
                 _muzzleLight.color = new Color(1f, 0.55f, 0.15f);
                 _muzzleLight.enabled = false;
             }
-
-            if (_targets.Count == 0)
-                CreateTargets();
+            CreateTargets();
         }
 
         private void CreateTargets()
         {
+            _targetFlashMaterial = new Material(Shader.Find("Universal Render Pipeline/Unlit"))
+            {
+                color = Color.white
+            };
+
             Vector3[] positions =
             {
-                new(0f, 1f, 8f), new(6f, 1f, 10f), new(-7f, 1f, 12f),
-                new(10f, 1f, 2f), new(-11f, 1f, 2f), new(5f, 1f, -8f),
-                new(-6f, 1f, -9f), new(13f, 1f, -10f),
+                new(0f, 0f, 8f), new(6f, 0f, 10f), new(-7f, 0f, 12f),
+                new(10f, 0f, 2f), new(-11f, 0f, 2f), new(5f, 0f, -8f),
+                new(-6f, 0f, -9f), new(13f, 0f, -10f),
             };
 
             for (int i = 0; i < positions.Length; i++)
             {
-                GameObject targetObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                targetObject.name = $"ControlFeelTarget_{i + 1:00}";
                 Vector3 position = positions[i];
-                position.y = _targetScale.y * 0.5f;
-                targetObject.transform.position = position;
-                targetObject.transform.localScale = _targetScale;
-                ControlFeelTestTarget target = targetObject.AddComponent<ControlFeelTestTarget>();
-                target.Initialize(this, new Color(0.9f, 0.12f, 0.12f));
-                _targets.Add(target);
+                GameObject targetObject;
+                if (_targetPrefab != null)
+                {
+                    targetObject = Instantiate(_targetPrefab, position, Quaternion.identity);
+                    CapsuleCollider collider = targetObject.AddComponent<CapsuleCollider>();
+                    collider.center = new Vector3(0f, 1.6f, 0f);
+                    collider.radius = 0.6f;
+                    collider.height = 3.2f;
+                    targetObject.AddComponent<ControlFeelTestTarget>().Initialize(_targetFlashMaterial);
+                }
+                else
+                {
+                    targetObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    position.y = _targetScale.y * 0.5f;
+                    targetObject.transform.position = position;
+                    targetObject.transform.localScale = _targetScale;
+                    targetObject.AddComponent<ControlFeelTestTarget>().Initialize(this,
+                        CreateMaterial(new Color(0.9f, 0.12f, 0.12f)), _targetFlashMaterial);
+                }
+                targetObject.name = $"ControlFeelTarget_{i + 1:00}";
             }
+            _targetCount = positions.Length;
         }
 
         private AudioClip CreateShotClip()
@@ -529,12 +658,16 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
                 return;
 
             GUI.color = Color.white;
-            GUILayout.BeginArea(new Rect(18f, 18f, 460f, 180f), GUI.skin.box);
-            GUILayout.Label("Control Feel Test");
-            GUILayout.Label("WASD 移动    Shift 冲刺    鼠标右键瞄准    鼠标左键开枪    R 重置");
+            GUILayout.BeginArea(new Rect(18f, 18f, 460f, _bloodLab != null ? 265f : 180f), GUI.skin.box);
+            GUILayout.Label(gameObject.scene.name);
+            GUILayout.Label("WASD 移动    Shift 冲刺    Q/E 旋转    滚轮缩放    R 重置");
+            GUILayout.Label("按住右键瞄准，左键开枪");
             GUILayout.Label($"Speed {_simulation.MotionState.Velocity.magnitude:F2}    Aim {_aimDirection.x:F2}, {_aimDirection.z:F2}");
-            GUILayout.Label($"Shots {_shotCount}    Targets {_targets.Count}");
-            GUILayout.Label("观察重点  松键是否立即停下、反向是否干脆、开枪是否产生光效/音效/镜头冲击");
+            GUILayout.Label($"Shots {_shotCount}    Targets {_targetCount}");
+            if (_bloodLab != null)
+                _bloodLab.DrawControls();
+            else
+                GUILayout.Label("观察重点  松键是否立即停下、反向是否干脆、开枪是否产生光效/音效/镜头冲击");
             GUILayout.EndArea();
         }
 
@@ -550,36 +683,49 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
     {
         private ControlFeelTestController _owner;
         private Renderer _renderer;
-        private Color _baseColor;
+        private Material _baseMaterial;
+        private Material _flashMaterial;
         private float _flashRemaining;
+        public int HitCount { get; private set; }
 
-        internal void Initialize(ControlFeelTestController owner, Color color)
+        internal void Initialize(ControlFeelTestController owner, Material targetMaterial, Material flashMaterial)
         {
             _owner = owner;
             _renderer = GetComponent<Renderer>();
-            _baseColor = color;
-            _renderer.material = CreateMaterial(color);
+            _renderer.sharedMaterial = _baseMaterial = targetMaterial;
+            _flashMaterial = flashMaterial;
+        }
+
+        internal void Initialize(Material flashMaterial)
+        {
+            _renderer = GetComponentInChildren<SkinnedMeshRenderer>();
+            _baseMaterial = _renderer.sharedMaterial;
+            _flashMaterial = flashMaterial;
         }
 
         internal void Hit()
         {
-            _flashRemaining = 0.1f;
-            _owner.RespawnTarget(this);
+            HitCount++;
+            _renderer.sharedMaterial = _flashMaterial;
+            _flashRemaining = 0.065f;
+            if (_owner != null)
+                _owner.RespawnTarget(this);
         }
 
         private void Update()
         {
-            _flashRemaining = Mathf.MoveTowards(_flashRemaining, 0f, Time.deltaTime);
-            if (_renderer != null)
-                _renderer.material.color = _flashRemaining > 0f ? Color.white : _baseColor;
+            if (_flashRemaining <= 0f)
+                return;
+
+            _flashRemaining -= Time.deltaTime;
+            if (_flashRemaining <= 0f)
+                _renderer.sharedMaterial = _baseMaterial;
         }
 
-        private static Material CreateMaterial(Color color)
+        private void OnDestroy()
         {
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-            Material material = new(shader);
-            material.color = color;
-            return material;
+            if (!ReferenceEquals(_owner, null))
+                Destroy(_baseMaterial);
         }
     }
 }

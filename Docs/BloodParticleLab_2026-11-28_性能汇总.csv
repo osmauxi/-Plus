@@ -1,0 +1,8 @@
+record_date,workload,population_kind,population,rounds,steps_per_round,csharp_run_median_round_mean_ms,burst_run_median_round_mean_ms,burst_jobs_median_round_mean_ms,csharp_run_pooled_p95_ms,burst_run_pooled_p95_ms,burst_jobs_pooled_p95_ms,source_status
+2026-11-28,GameplayReplay,peak,162,6,450,0.012995,0.011716,0.063645,0.029700,0.029800,0.124500,archived_from_conversation_final_bounded_run_raw_samples_unavailable
+2026-11-28,Ballistic,fixed,162,6,512,0.018054,0.016193,0.089821,0.019800,0.026800,0.139800,archived_from_conversation_final_bounded_run_raw_samples_unavailable
+2026-11-28,Ballistic,fixed,1024,6,512,0.085381,0.079841,0.160412,0.100900,0.086500,0.220400,archived_from_conversation_final_bounded_run_raw_samples_unavailable
+2026-11-28,Ballistic,fixed,4096,6,512,0.327565,0.301589,0.458240,0.371900,0.334600,0.609800,archived_from_conversation_final_bounded_run_raw_samples_unavailable
+2026-11-28,Orbit,fixed,162,6,512,0.022398,0.018996,0.079775,0.023100,0.020100,0.118300,archived_from_conversation_final_bounded_run_raw_samples_unavailable
+2026-11-28,Orbit,fixed,1024,6,512,0.122006,0.106047,0.168321,0.132500,0.116000,0.228300,archived_from_conversation_final_bounded_run_raw_samples_unavailable
+2026-11-28,Orbit,fixed,4096,6,512,0.437951,0.383948,0.441047,0.471300,0.423900,0.574900,archived_from_conversation_final_bounded_run_raw_samples_unavailable

@@ -1,0 +1,92 @@
+[
+  {
+    "Path": "Assets/_AOT/Scripts/Core/BloodParticles/BloodParticleBallisticJob.cs",
+    "Sha256": "A28CF3F4FF6F262C2D895A2D8D16F1C63C2A9FED53A78CC5AF365FDCF6D491AF",
+    "Bytes": 1860
+  },
+  {
+    "Path": "Assets/_AOT/Scripts/Core/BloodParticles/BloodParticleBurstProbeJob.cs",
+    "Sha256": "2F9B7385FA454157E58F10CD31B137B11969BCE9F1604CDE0B0292BD63DB064E",
+    "Bytes": 595
+  },
+  {
+    "Path": "Assets/_AOT/Scripts/Core/BloodParticles/BloodParticleCaptureJob.cs",
+    "Sha256": "6C7E5F76DEE85B0A980FCD8065510DBBCADAE54F2E9EAB89BFA5FCE62A5AFCF6",
+    "Bytes": 1619
+  },
+  {
+    "Path": "Assets/_AOT/Scripts/Core/BloodParticles/BloodParticleLifetimeJob.cs",
+    "Sha256": "BA992F632392572A9CF72C510FAAF7191862B63C1BD785E524B2E6820BF89E76",
+    "Bytes": 1607
+  },
+  {
+    "Path": "Assets/_AOT/Scripts/Core/BloodParticles/BloodParticleOrbitJob.cs",
+    "Sha256": "9646D1D073043425CE342BA56B30565FF30BD472A58694D2C9DBEB46526741DF",
+    "Bytes": 3417
+  },
+  {
+    "Path": "Assets/_AOT/Scripts/Core/BloodParticles/BloodParticleState.cs",
+    "Sha256": "3A875175B64799F25792346F1BAC5D44C01BAE6C542678CF614C197B830253A8",
+    "Bytes": 187
+  },
+  {
+    "Path": "Assets/_AOT/Scripts/Core/BloodParticles/BloodParticleSwordJob.cs",
+    "Sha256": "8238B8F5C69FBAF12E34DAC966C942B8D8E362CB206BA03DD44862C84A910747",
+    "Bytes": 4007
+  },
+  {
+    "Path": "Assets/_HotUpdate/Scripts/GameProcess/Player/Control/Tests/BloodParticleLab.cs",
+    "Sha256": "8C58678C14D6EC1A3921F5CD308E00268A2B5A0DC9DF771F04E0D50298B3FBAC",
+    "Bytes": 11871
+  },
+  {
+    "Path": "Assets/_HotUpdate/Scripts/GameProcess/Player/Control/Tests/BloodParticlePlayerBenchmark.cs",
+    "Sha256": "32F017792BCBD263FE419DFAF1AC54E3B20C030A7ABFC69737A26725B8B831D4",
+    "Bytes": 15477
+  },
+  {
+    "Path": "Assets/_HotUpdate/Scripts/GameProcess/Player/Control/Tests/BloodParticleReplay.cs",
+    "Sha256": "B15C27F5445F2A33B6EBCAB49B66EB3A4AB2F4EC68B477AA8ACC2D2F07CACCC5",
+    "Bytes": 10901
+  },
+  {
+    "Path": "Assets/_HotUpdate/Scripts/GameProcess/Player/Control/Tests/BloodParticleWorld.cs",
+    "Sha256": "15BE290323596A110FA00AA4C7955C0DE7586B8D852907DFF4415D0C97A53743",
+    "Bytes": 18285
+  },
+  {
+    "Path": "Assets/_HotUpdate/Scripts/GameProcess/Player/Control/Tests/BloodParticleWorld.Sword.cs",
+    "Sha256": "7348A9E3841B0B302953D5E91C1145B5F403207D43460BB1A9FE44A1D2E81F45",
+    "Bytes": 11128
+  },
+  {
+    "Path": "Assets/_AOT/Scripts/Core/AOT_Core.asmdef",
+    "Sha256": "561D41F30BCC137FEA79B2822E32715C33C67EF554307BFBD12E5A7C1FB79AAF",
+    "Bytes": 738
+  },
+  {
+    "Path": "Assets/_HotUpdate/Scripts/GameProcess/HotFix.Gameplay.asmdef",
+    "Sha256": "D93AE93FF0D88E89DB405B70FBAC5DF5E6502E3E6B97AD693B7FE716C2CFB7EA",
+    "Bytes": 1681
+  },
+  {
+    "Path": "Assets/_HotUpdate/Scripts/Entry/HotFixEntry.cs",
+    "Sha256": "70FC80DE263EAABADF19C445EE5D2FE4393F599943518219BAB1D40B0E5902D3",
+    "Bytes": 3156
+  },
+  {
+    "Path": "Assets/_HotUpdate/Scripts/Entry/HotFix.Entry.asmdef",
+    "Sha256": "A9EE1CB03FCF445B257098A82CC5765CCEBD187FCD4A555AB9CFB51999642E1C",
+    "Bytes": 881
+  },
+  {
+    "Path": "Packages/packages-lock.json",
+    "Sha256": "CFF55799FA8A1ED07EC8DC7E0E19DF32425481D3FABCB09ED5FED7C372F36DE7",
+    "Bytes": 15778
+  },
+  {
+    "Path": "ProjectSettings/ProjectVersion.txt",
+    "Sha256": "706FC5E0D3DFE6B6DFA3576B89652600707E73A91D5000A0FAB596DFE2A3F07B",
+    "Bytes": 89
+  }
+]

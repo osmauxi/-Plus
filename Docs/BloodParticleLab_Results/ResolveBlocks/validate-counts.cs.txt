@@ -1,0 +1,61 @@
+int cases = 0;
+var example = new System.Collections.Generic.List<object>();
+foreach (int count in new[] { 0, 1, 8, 129, 4096 })
+foreach (int rowsPerBlock in new[] { 3, 128 })
+{
+    int blockCount = (count + rowsPerBlock - 1) / rowsPerBlock;
+    var settled = new Unity.Collections.NativeArray<byte>(count, Unity.Collections.Allocator.TempJob);
+    var state = new Unity.Collections.NativeArray<ProjectGame.Core.BloodParticles.BloodParticleState>(count, Unity.Collections.Allocator.TempJob);
+    var remaining = new Unity.Collections.NativeArray<float>(count, Unity.Collections.Allocator.TempJob);
+    var outputs = new Unity.Collections.NativeArray<ProjectGame.Core.BloodParticles.BloodParticleResolveSummary>(blockCount, Unity.Collections.Allocator.TempJob);
+    try
+    {
+        // 按每行所属的块累加预期值，独立核对 Job 的块范围划分。
+        var expected = new ProjectGame.Core.BloodParticles.BloodParticleResolveSummary[blockCount];
+        for (int row = 0; row < count; row++)
+        {
+            bool sword = count == 8 ? row == 3 || row == 4 : row % 5 == 2;
+            bool expiredLifetime = count == 8 ? row == 0 || row == 2 || row == 4 || row == 6 || row == 7 : row % 4 < 2;
+            bool isSettled = count == 8 ? row == 3 : sword && row % 2 == 0;
+            state[row] = sword ? ProjectGame.Core.BloodParticles.BloodParticleState.Sword : ProjectGame.Core.BloodParticles.BloodParticleState.Splash;
+            remaining[row] = expiredLifetime ? -1f : 1f;
+            settled[row] = isSettled ? (byte)1 : (byte)0;
+            if (isSettled) expected[row / rowsPerBlock].SettledCount++;
+            if (expiredLifetime && !sword) expected[row / rowsPerBlock].ExpiredCount++;
+        }
+        var job = new ProjectGame.Core.BloodParticles.BloodParticleResolveBlockCountJob
+        {
+            Count = count, RowsPerBlock = rowsPerBlock,
+            Settled = settled, State = state, Remaining = remaining, BlockCounts = outputs
+        };
+        // 分别验证同步执行、每批一个块、每批四个块；算法结果不依赖调度批次。
+        foreach (int batch in new[] { -1, 1, 4 })
+        {
+            if (batch == -1)
+                Unity.Jobs.IJobParallelForExtensions.Run(job, blockCount);
+            else
+                Unity.Jobs.IJobParallelForExtensions.Schedule(job, blockCount, batch, default(Unity.Jobs.JobHandle)).Complete();
+            for (int block = 0; block < blockCount; block++)
+            {
+                var actual = outputs[block];
+                if (actual.SettledCount != expected[block].SettledCount || actual.ExpiredCount != expected[block].ExpiredCount)
+                    throw new System.Exception($"计数不一致：count={count}, rowsPerBlock={rowsPerBlock}, batch={batch}, block={block}");
+                if (count == 8 && rowsPerBlock == 3 && batch == 1)
+                    example.Add(new { block, actual.SettledCount, actual.ExpiredCount });
+            }
+            cases++;
+        }
+    }
+    finally
+    {
+        outputs.Dispose();
+        remaining.Dispose();
+        state.Dispose();
+        settled.Dispose();
+    }
+}
+var result = new { Status="PASS", Cases=cases, Example=example, Scope="Editor correctness only; no Player performance claim" };
+string json=Newtonsoft.Json.JsonConvert.SerializeObject(result,Newtonsoft.Json.Formatting.Indented);
+System.IO.Directory.CreateDirectory("D:/UnityProjects/_plus/BenchmarkResults/BloodParticleLab/ResolveBlocks");
+System.IO.File.WriteAllText("D:/UnityProjects/_plus/BenchmarkResults/BloodParticleLab/ResolveBlocks/editor-count-validation.json",json);
+return json;

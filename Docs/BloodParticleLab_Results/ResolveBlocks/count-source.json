@@ -1,0 +1,8 @@
+{
+  "Path": "Assets/_AOT/Scripts/Core/BloodParticles/BloodParticleResolveBlockCountJob.cs",
+  "Sha256": "A07B4E215DE735E008FACEBB52E190C3621F2D72059F4571E6799F66B5D6C423",
+  "VerifiedIn": "Unity Editor",
+  "Scope": "分块计数阶段；未接入 World；未测 Player 性能",
+  "ArchivedPath": "Docs/BloodParticleLab_Results/ResolveBlocks/BloodParticleResolveBlockCountJob.cs.txt",
+  "RuntimeSourcePresent": false
+}

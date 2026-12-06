@@ -1,0 +1,9 @@
+{
+  "Result": "Succeeded",
+  "totalErrors": 0,
+  "totalWarnings": 0,
+  "outputPath": "D:/UnityProjects/_plus/BenchmarkBuild/BloodParticleLab/BloodParticleBenchmark.exe",
+  "Seconds": 151.24773199999998,
+  "Backend": "IL2CPP",
+  "Compiler": "Release"
+}

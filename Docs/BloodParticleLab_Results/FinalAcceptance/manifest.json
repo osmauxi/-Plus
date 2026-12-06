@@ -1,0 +1,36 @@
+{
+  "Acceptance": "Job/Burst learning stage completed for the sandbox simulation",
+  "ReportGeneratedUtc": "2026-11-29T05:06:17.8448518Z",
+  "DefaultExecution": "Synchronous Burst Run",
+  "ParallelBenchmark": "Explicit runJobsSynchronously=false",
+  "NativePlayerReused": true,
+  "NativeBaselineBuildSummary": "Docs/BloodParticleLab_Results/StepPhases/build-summary.json",
+  "AotFilesUnchanged": 8,
+  "WorldDefault": true,
+  "ReplayValidationDefault": true,
+  "RawReportSha256": "412D33FC58F7CDDE4CB4E5FF60167E8626011EDD19E39344C4ACB60F190C8BA2",
+  "CompressionRoundTripVerified": true,
+  "SourceVersion": "Workspace source snapshot with uncommitted changes, identified by source-hashes.json",
+  "BinaryHashes": [
+    {
+      "Path": "BenchmarkBuild/BloodParticleLab/BloodParticleBenchmark.exe",
+      "Sha256": "AA5EC98577CFB652BF0AFDDDC4674EEC5F2BD0B3C94543BDAD0F039B01A25130"
+    },
+    {
+      "Path": "BenchmarkBuild/BloodParticleLab/GameAssembly.dll",
+      "Sha256": "0F729BB05F2839E87FF0CCE1CC59AACB15DE79AC38D2DF924157B54A16EA8DBE"
+    },
+    {
+      "Path": "BenchmarkBuild/BloodParticleLab/BloodParticleBenchmark_Data/Plugins/x86_64/lib_burst_generated.dll",
+      "Sha256": "5BCD4A58F5512E80FCCC8B675C8402FEBC72CF9D1C1F5101E1EFCAA8957BC520"
+    }
+  ],
+  "EditorSceneReplay": "editor-scene.json",
+  "PlayerReplayExit": 0,
+  "PlayerBenchmarkExit": 0,
+  "Measurements": 126,
+  "TimedSteps": 63396,
+  "Scope": "CPU World.Step and deterministic replay. Editor sandbox integration checked; Player visual and real Physics frame costs not measured.",
+  "KnownSeparateIssue": "Bootstrap Addressables JobTempAlloc residual remains outside particle ownership; not claimed fixed",
+  "GcBytesMeasured": false
+}

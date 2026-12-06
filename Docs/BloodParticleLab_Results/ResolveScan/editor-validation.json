@@ -1,0 +1,10 @@
+[
+  {
+    "sync": true,
+    "result": "PASS output/reuse/sword-exemption; 32 compaction cases; 450 paired replay ticks; synchronous=True"
+  },
+  {
+    "sync": false,
+    "result": "PASS output/reuse/sword-exemption; 32 compaction cases; 450 paired replay ticks; synchronous=False"
+  }
+]

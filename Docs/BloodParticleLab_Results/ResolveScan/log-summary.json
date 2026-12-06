@@ -1,0 +1,14 @@
+[
+  {
+    "Name": "replay",
+    "ShaderErrors": 22,
+    "OtherErrorLines": 0,
+    "TempAllocWarnings": 1
+  },
+  {
+    "Name": "benchmark",
+    "ShaderErrors": 22,
+    "OtherErrorLines": 0,
+    "TempAllocWarnings": 0
+  }
+]

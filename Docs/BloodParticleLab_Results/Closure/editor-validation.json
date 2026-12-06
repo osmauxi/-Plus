@@ -1,0 +1,19 @@
+{
+  "VerifiedUtc": "2026-11-29T09:25:06.2410308Z",
+  "DefaultParameters": [
+    {
+      "Name": "runJobsSynchronously",
+      "DefaultValue": true
+    },
+    {
+      "Name": "useResolveScan",
+      "DefaultValue": true
+    }
+  ],
+  "DefaultReplay": "unity=2022.3.44f1c1 platform=WindowsEditor editor=True run=1 ticks=450 hash=D5CAD392 ready=237 stage=3 sword=162 impact=312 survivors=153 hits=162 left=0 free=4096 run=2 ticks=450 hash=D5CAD392 ready=237 stage=3 sword=162 impact=312 survivors=153 hits=162 left=0 free=4096",
+  "ResolveValidation": "PASS output/reuse/sword-exemption; 32 compaction cases; 450 paired replay ticks; synchronous=True",
+  "BlockExperimentAbsentFromRuntime": true,
+  "Scene": "Assets/_HotUpdate/Scenes/Tests/SystemSandbox.unity",
+  "SceneDirty": false,
+  "ProfilerEnabled": false
+}

@@ -1,0 +1,16 @@
+[
+  {
+    "cpu": "X64_SSE2",
+    "method": "Void Execute(ProjectGame.Core.BloodParticles.BloodParticleLifetimeJob ByRef, IntPtr, IntPtr, Unity.Jobs.LowLevel.Unsafe.JobRanges ByRef, Int32)",
+    "options": "--debug=LineOnly\n--opt-level=2\n--global-safety-checks-setting=Off\n--temp-folder=D:\\UnityProjects\\_plus\\Temp\\Burst\n--target=X64_SSE2\n--debug=0\n--dump=Asm",
+    "characters": 3653,
+    "firstLine": ""
+  },
+  {
+    "cpu": "AVX2",
+    "method": "Void Execute(ProjectGame.Core.BloodParticles.BloodParticleLifetimeJob ByRef, IntPtr, IntPtr, Unity.Jobs.LowLevel.Unsafe.JobRanges ByRef, Int32)",
+    "options": "--debug=LineOnly\n--opt-level=2\n--global-safety-checks-setting=Off\n--temp-folder=D:\\UnityProjects\\_plus\\Temp\\Burst\n--target=AVX2\n--debug=0\n--dump=Asm",
+    "characters": 3704,
+    "firstLine": ""
+  }
+]

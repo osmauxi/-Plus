@@ -1,0 +1,13 @@
+{
+  "ReportGeneratedUtc": "2026-11-28T16:02:10.9757852Z",
+  "ArchiveCreatedUtc": "2026-11-28T16:05:16.8057443Z",
+  "GitHead": "b86e0f39abcf03c5a6c19ae23032814b3c4fadf7",
+  "SourceVersion": "Workspace snapshot including uncommitted changes; source-hashes.json and source-snapshot.zip identify the tested module",
+  "RawReportSha256": "88B450D5A339264BBC5BC20283D95CEB37853742062FF84EC7246FFA94D15938",
+  "RawReportBytes": 8074811,
+  "CompressedReportSha256": "D90B16B0A2C359E8A80E0C5ACF3E960058A87006781FA5FFBC537E44C28C68F6",
+  "CompressionRoundTripVerified": true,
+  "FullPlayerLogOriginal": "BenchmarkResults/BloodParticleLab/StepPhases/player.log",
+  "ArchivedLog": "validation-output.txt contains only benchmark/validation lines, not the full Player log",
+  "PhaseScope": "Main-thread wall-clock intervals. Instrumented and plain passes are paired; scheduling may be perturbed by timestamps."
+}

@@ -1,0 +1,9 @@
+{
+  "Measurements": 252,
+  "Pairs": 126,
+  "TimedSteps": 126792.0,
+  "Cases": 21,
+  "PairedHashesMatch": true,
+  "PhaseLengthsAndIntervalsValid": true,
+  "Frequency": 10000000.0
+}

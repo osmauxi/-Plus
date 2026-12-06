@@ -1,0 +1,184 @@
+
+	.text
+	.def	@feat.00;
+	.scl	3;
+	.type	0;
+	.endef
+	.globl	@feat.00
+.set @feat.00, 0
+	.intel_syntax noprefix
+	.file	"main"
+	.def	burst.initialize;
+	.scl	2;
+	.type	32;
+	.endef
+	.globl	burst.initialize
+	.p2align	4, 0x90
+burst.initialize:
+.seh_proc burst.initialize
+	push	rbp
+	.seh_pushreg rbp
+	sub	rsp, 32
+	.seh_stackalloc 32
+	lea	rbp, [rsp + 32]
+	.seh_setframe rbp, 32
+	.seh_endprologue
+	mov	rax, rcx
+	lea	rcx, [rip + burst.string.bc77e56f72475bcb1ba0b4d16fff9cb4]
+	call	rax
+	mov	qword ptr [rip + "Unity.Jobs.LowLevel.Unsafe.JobsUtility::GetWorkStealingRange_Ptr"], rax
+	add	rsp, 32
+	pop	rbp
+	ret
+	.seh_endproc
+
+	.def	burst.initialize.externals;
+	.scl	2;
+	.type	32;
+	.endef
+	.globl	burst.initialize.externals
+	.p2align	4, 0x90
+burst.initialize.externals:
+.seh_proc burst.initialize.externals
+	push	rbp
+	.seh_pushreg rbp
+	sub	rsp, 32
+	.seh_stackalloc 32
+	lea	rbp, [rsp + 32]
+	.seh_setframe rbp, 32
+	.seh_endprologue
+	mov	rax, rcx
+	lea	rcx, [rip + burst.string.bc77e56f72475bcb1ba0b4d16fff9cb4]
+	call	rax
+	mov	qword ptr [rip + "Unity.Jobs.LowLevel.Unsafe.JobsUtility::GetWorkStealingRange_Ptr"], rax
+	add	rsp, 32
+	pop	rbp
+	ret
+	.seh_endproc
+
+	.def	burst.initialize.statics;
+	.scl	2;
+	.type	32;
+	.endef
+	.globl	burst.initialize.statics
+	.p2align	4, 0x90
+burst.initialize.statics:
+.seh_proc burst.initialize.statics
+	push	rbp
+	.seh_pushreg rbp
+	mov	rbp, rsp
+	.seh_setframe rbp, 0
+	.seh_endprologue
+	pop	rbp
+	ret
+	.seh_endproc
+
+	.def	d22a101f7cb5e422089fa3368f4ffe99;
+	.scl	2;
+	.type	32;
+	.endef
+	.globl	d22a101f7cb5e422089fa3368f4ffe99
+	.p2align	4, 0x90
+d22a101f7cb5e422089fa3368f4ffe99:
+.seh_proc d22a101f7cb5e422089fa3368f4ffe99
+	push	rbp
+	.seh_pushreg rbp
+	push	r15
+	.seh_pushreg r15
+	push	r14
+	.seh_pushreg r14
+	push	r12
+	.seh_pushreg r12
+	push	rsi
+	.seh_pushreg rsi
+	push	rdi
+	.seh_pushreg rdi
+	push	rbx
+	.seh_pushreg rbx
+	sub	rsp, 64
+	.seh_stackalloc 64
+	lea	rbp, [rsp + 64]
+	.seh_setframe rbp, 64
+	movaps	xmmword ptr [rbp - 16], xmm6
+	.seh_savexmm xmm6, 48
+	.seh_endprologue
+	mov	rsi, r9
+	mov	rdi, rcx
+	mov	ebx, dword ptr [rbp + 96]
+	mov	dword ptr [rbp - 20], 0
+	mov	dword ptr [rbp - 24], 0
+	mov	r12, qword ptr [rip + "Unity.Jobs.LowLevel.Unsafe.JobsUtility::GetWorkStealingRange_Ptr"]
+	lea	r8, [rbp - 20]
+	lea	r9, [rbp - 24]
+	mov	rcx, rsi
+	mov	edx, ebx
+	call	r12
+	test	al, al
+	je	.LBB3_9
+	xorps	xmm6, xmm6
+	lea	r14, [rbp - 20]
+	lea	r15, [rbp - 24]
+	jmp	.LBB3_3
+	.p2align	4, 0x90
+.LBB3_2:
+	mov	rcx, rsi
+	mov	edx, ebx
+	mov	r8, r14
+	mov	r9, r15
+	call	r12
+	test	al, al
+	je	.LBB3_9
+.LBB3_3:
+	movsxd	rax, dword ptr [rbp - 24]
+	movsxd	rcx, dword ptr [rbp - 20]
+	cmp	ecx, eax
+	jge	.LBB3_2
+	mov	rdx, qword ptr [rdi + 8]
+	jmp	.LBB3_5
+	.p2align	4, 0x90
+.LBB3_7:
+	mov	r8, qword ptr [rdi + 152]
+	movss	xmm0, dword ptr [r8 + 4*rcx]
+	mulss	xmm0, dword ptr [rdi + 4]
+	movss	dword ptr [r8 + 4*rcx], xmm0
+	inc	rcx
+	cmp	rax, rcx
+	je	.LBB3_2
+.LBB3_5:
+	cmp	byte ptr [rdx + rcx], 3
+	je	.LBB3_7
+	mov	r8, qword ptr [rdi + 104]
+	movss	xmm0, dword ptr [r8 + 4*rcx]
+	movss	xmm1, dword ptr [rdi]
+	subss	xmm0, xmm1
+	movss	dword ptr [r8 + 4*rcx], xmm0
+	mov	r8, qword ptr [rdi + 56]
+	mov	r9, qword ptr [rdi + 152]
+	movss	xmm0, dword ptr [r9 + 4*rcx]
+	mulss	xmm1, dword ptr [r8 + 4*rcx]
+	subss	xmm0, xmm1
+	maxss	xmm0, xmm6
+	movss	dword ptr [r9 + 4*rcx], xmm0
+	inc	rcx
+	cmp	rax, rcx
+	jne	.LBB3_5
+	jmp	.LBB3_2
+.LBB3_9:
+	movaps	xmm6, xmmword ptr [rbp - 16]
+	add	rsp, 64
+	pop	rbx
+	pop	rdi
+	pop	rsi
+	pop	r12
+	pop	r14
+	pop	r15
+	pop	rbp
+	ret
+	.seh_endproc
+
+	.section	.drectve,"yni"
+	.ascii	" /EXPORT:\"burst.initialize\""
+	.ascii	" /EXPORT:\"burst.initialize.externals\""
+	.ascii	" /EXPORT:\"burst.initialize.statics\""
+	.ascii	" /EXPORT:d22a101f7cb5e422089fa3368f4ffe99"
+	.globl	_fltused

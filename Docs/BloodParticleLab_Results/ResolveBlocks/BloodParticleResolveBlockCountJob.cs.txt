@@ -1,0 +1,45 @@
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
+
+namespace ProjectGame.Core.BloodParticles
+{
+    // 稳定并行筛选的第一阶段：每块独立计数，暂时不输出过期行号，也不回收粒子。
+    [BurstCompile(CompileSynchronously = true)]
+    public struct BloodParticleResolveBlockCountJob : IJobParallelFor
+    {
+        public int Count;
+        // 算法划分的每块粒子数，由调用者保证为正数；与 Schedule 的批次大小不同。
+        public int RowsPerBlock;
+
+        [ReadOnly] public NativeArray<byte> Settled;
+        [ReadOnly] public NativeArray<BloodParticleState> State;
+        [ReadOnly] public NativeArray<float> Remaining;
+        // 调用者为每块分配一项；每次 Execute 只写自己块编号对应的位置。
+        [WriteOnly] public NativeArray<BloodParticleResolveSummary> BlockCounts;
+
+        public void Execute(int block)
+        {
+            int start = block * RowsPerBlock;
+            // 最后一块可能不足 RowsPerBlock 行，只检查有效粒子。
+            int end = math.min(start + RowsPerBlock, Count);
+            // 每次 Execute 各有自己的局部计数器，不与其他块共享递增操作。
+            int settledCount = 0;
+            int expiredCount = 0;
+            for (int row = start; row < end; row++)
+            {
+                settledCount += Settled[row];
+                if (State[row] != BloodParticleState.Sword && Remaining[row] <= 0f)
+                    expiredCount++;
+            }
+
+            // 块之间只共享只读输入；本次输出固定写入 BlockCounts[block]。
+            BlockCounts[block] = new BloodParticleResolveSummary
+            {
+                SettledCount = settledCount,
+                ExpiredCount = expiredCount
+            };
+        }
+    }
+}

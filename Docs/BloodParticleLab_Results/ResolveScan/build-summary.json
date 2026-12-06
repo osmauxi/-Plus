@@ -1,0 +1,10 @@
+{
+  "Result": "Succeeded",
+  "totalErrors": 0,
+  "totalWarnings": 0,
+  "outputPath": "D:/UnityProjects/_plus/BenchmarkBuild/BloodParticleResolveScan/BloodParticleBenchmark.exe",
+  "Seconds": 153.6717004,
+  "Backend": "IL2CPP",
+  "Compiler": "Release",
+  "CompletedUtc": "2026-11-29T06:28:26.0014229Z"
+}

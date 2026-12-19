@@ -7,7 +7,6 @@ using ProjectGame.HotFix.Resolvers.Resolvers;
 using ProjectGame.HotFix.SceneFlow;
 using ProjectGame.HotFix.UI;
 using ProjectGame.HotFix.Benchmarking;
-using ProjectGame.HotFix.Gameplay.Player.ControlTests;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -26,9 +25,6 @@ namespace ProjectGame.HotFix
             Debug.Log("<color=#00FF00>===========================================</color>");
             Debug.Log("<color=#00FF00>[HotFix] 热更域激活成功</color>");
             Debug.Log("<color=#00FF00>===========================================</color>");
-
-            if (BloodParticleReplay.RunPlayerValidationIfRequested())
-                return;
 
             RegisterMessagePackResolver();
             EnterLobbySceneAsync().Forget();

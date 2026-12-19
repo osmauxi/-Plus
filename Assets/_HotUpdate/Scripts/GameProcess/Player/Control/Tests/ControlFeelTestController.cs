@@ -53,7 +53,6 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
         [Header("测试靶")]
         [SerializeField] private GameObject _targetPrefab;
         [SerializeField] private Vector3 _targetScale = new(1.8f, 3f, 1.8f);
-        [SerializeField] private BloodParticleLab _bloodLab;
 
         private int _targetCount;
         private CharacterController _playerController;
@@ -119,7 +118,7 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
 
         private void Start()
         {
-            if (_targetPrefab != null && _bloodLab == null)
+            if (_targetPrefab != null)
                 PrepareImpactPoolAsync().Forget();
         }
 
@@ -172,11 +171,6 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
             HideExpiredTracers();
             UpdateFire(deltaTime);
             UpdateMuzzleFlash(deltaTime);
-            if (_bloodLab != null)
-            {
-                Vector3 forward = _aimDirection.sqrMagnitude > 0f ? _aimDirection : _player.forward;
-                _bloodLab.SimulateFrame(deltaTime, _player.position, _simulation.MotionState.Velocity, forward);
-            }
 
             if (Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
                 ResetPlayer();
@@ -226,8 +220,7 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
             if (worldMove.sqrMagnitude > 1f)
                 worldMove.Normalize();
 
-            bool aimHeld = Mouse.current != null &&
-                Mouse.current.rightButton.isPressed;
+            bool aimHeld = Mouse.current != null && Mouse.current.rightButton.isPressed;
             bool fireHeld = Mouse.current != null &&
                 Mouse.current.leftButton.isPressed;
             bool sprintHeld = keyboard != null &&
@@ -284,7 +277,7 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
 
         private void UpdateFire(float deltaTime)
         {
-            if (_targetPrefab != null && _bloodLab == null && _impactPool == null)
+            if (_targetPrefab != null && _impactPool == null)
                 return;
 
             if (!_latestInput.AimHeld || !_latestInput.FireHeld)
@@ -332,21 +325,21 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
             Vector3 start = shotMuzzle != null
                 ? shotMuzzle.position
                 : _player.position + Vector3.up * 1.3f;
-            Vector3 shotDirection = Flatten(_aimWorldPosition - start).normalized;
+            Vector3 toAim = _aimWorldPosition - start;
+            Vector3 shotDirection = Flatten(toAim).normalized;
             if (Vector3.Dot(shotDirection, _aimDirection) <= 0f)
                 shotDirection = _aimDirection;
             Vector3 end = start + shotDirection * _shotDistance;
-            if (Physics.Raycast(start, shotDirection, out RaycastHit hit, _shotDistance,
-                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            bool hitScene = Physics.Raycast(start, shotDirection, out RaycastHit hit, _shotDistance,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (hitScene)
             {
                 end = hit.point;
                 ControlFeelTestTarget target = hit.collider.GetComponentInParent<ControlFeelTestTarget>();
                 if (target != null)
                 {
                     target.Hit();
-                    if (_bloodLab != null)
-                        _bloodLab.EnqueueImpact(hit.point, hit.normal);
-                    else if (_impactPool != null)
+                    if (_impactPool != null)
                         _impactPool.Play(HitBloodPoolId, hit.point, Quaternion.LookRotation(hit.normal));
                 }
             }
@@ -479,7 +472,6 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
             _simulationTick = 0u;
             _simulationAccumulator = 0f;
             _latestInput = PlayerInputCommand.CreateNeutral(0u);
-            _bloodLab?.ResetLab();
             LocalEvents.Publish<GameplayCameraSnapRequestedEvent>();
         }
 
@@ -658,16 +650,13 @@ namespace ProjectGame.HotFix.Gameplay.Player.ControlTests
                 return;
 
             GUI.color = Color.white;
-            GUILayout.BeginArea(new Rect(18f, 18f, 460f, _bloodLab != null ? 265f : 180f), GUI.skin.box);
+            GUILayout.BeginArea(new Rect(18f, 18f, 490f, 180f), GUI.skin.box);
             GUILayout.Label(gameObject.scene.name);
             GUILayout.Label("WASD 移动    Shift 冲刺    Q/E 旋转    滚轮缩放    R 重置");
             GUILayout.Label("按住右键瞄准，左键开枪");
             GUILayout.Label($"Speed {_simulation.MotionState.Velocity.magnitude:F2}    Aim {_aimDirection.x:F2}, {_aimDirection.z:F2}");
             GUILayout.Label($"Shots {_shotCount}    Targets {_targetCount}");
-            if (_bloodLab != null)
-                _bloodLab.DrawControls();
-            else
-                GUILayout.Label("观察重点  松键是否立即停下、反向是否干脆、开枪是否产生光效/音效/镜头冲击");
+            GUILayout.Label("观察重点  松键是否立即停下、反向是否干脆、开枪是否产生光效/音效/镜头冲击");
             GUILayout.EndArea();
         }
 

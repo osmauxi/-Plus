@@ -93,6 +93,7 @@ crashlytics-build.properties
 
 # 本地草稿与临时产物（不提交）
 /.codex-tmp/
+/.codex-temp/
 /outputs/
 /[Aa]ssets/_HotUpdate/Tests/Temp/
 /[Aa]ssets/_HotUpdate/Tests/Temp.meta

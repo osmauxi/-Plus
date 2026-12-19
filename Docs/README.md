@@ -1,7 +1,7 @@
 # 项目文档总索引（Docs）
 
 > 更新时间：2026-12-06  
-> 本目录集中存放项目全部设计、架构、性能优化、量化验收、工具管线与学习笔记，按领域分为 7 个一级目录。
+> 本目录集中存放项目全部设计、架构、性能优化、量化验收、工具管线与学习笔记，按领域分为 6 个一级目录。
 
 ---
 
@@ -32,11 +32,12 @@
 - [UI/](02_玩法与系统模块/UI/)（[GameplayUI框架说明.md](02_玩法与系统模块/UI/GameplayUI框架说明.md)、[大厅场景UI系统概要说明.md](02_玩法与系统模块/UI/大厅场景UI系统概要说明.md)、[LobbySceneUI架构与阅读顺序.md](02_玩法与系统模块/UI/LobbySceneUI架构与阅读顺序.md)）
 - [美术与动画接入/](02_玩法与系统模块/美术与动画接入/)（角色模型与动画接入、大厅武器 Animator、Trigger / Xide 导出与验收记录）
 
-### 3. [03_怪物系统与性能优化](03_怪物系统与性能优化/)（20 篇）
+### 3. [03_怪物系统与性能优化](03_怪物系统与性能优化/)（21 篇）
 万怪同屏模拟、AOT/SoA 下沉、流场寻路、四叉树、去 GameObject VAT 渲染、分区分频网络同步及武器子弹 SoA 量化。
 
 - **当前架构总览**：[Monster模块化与目录重构方案.md](03_怪物系统与性能优化/Monster模块化与目录重构方案.md)
 - **核心规划与演进**：
+  - [怪物与武器JobBurst策略链路设计与修改记录.md](03_怪物系统与性能优化/怪物与武器JobBurst策略链路设计与修改记录.md)
   - [怪物整体性能优化清单与AOT迁移规划.md](03_怪物系统与性能优化/怪物整体性能优化清单与AOT迁移规划.md)
   - [怪物三阶段执行后端与可变Slot迁移方案.md](03_怪物系统与性能优化/怪物三阶段执行后端与可变Slot迁移方案.md)
   - [怪物宏观重构路径与表现层去GameObject化方案.md](03_怪物系统与性能优化/怪物宏观重构路径与表现层去GameObject化方案.md)
@@ -50,25 +51,15 @@
   - [同步快照与GC复用优化方案.md](03_怪物系统与性能优化/同步快照与GC复用优化方案.md) / [网络大包分片与分组分频优化说明.md](03_怪物系统与性能优化/网络大包分片与分组分频优化说明.md)
   - [武器与子弹SoA迁移规划与量化.md](03_怪物系统与性能优化/武器与子弹SoA迁移规划与量化.md)
 
-### 4. [04_JobBurst粒子沙盒](04_JobBurst粒子沙盒/)（5 篇 + 验收数据）
-独立血粒子物理沙盒（`BloodParticleLab`）的 NativeArray / Job / Burst 迁移、分段量化与阶段验收档案。
-
-- [BloodParticleLab_JobBurst迁移现状与测试记录.md](04_JobBurst粒子沙盒/BloodParticleLab_JobBurst迁移现状与测试记录.md)
-- [BloodParticleLab_Step分段量化记录.md](04_JobBurst粒子沙盒/BloodParticleLab_Step分段量化记录.md)
-- [BloodParticleLab_JobBurst阶段验收.md](04_JobBurst粒子沙盒/BloodParticleLab_JobBurst阶段验收.md)
-- [BloodParticleLab_JobBurst进阶01_扫描与结构提交.md](04_JobBurst粒子沙盒/BloodParticleLab_JobBurst进阶01_扫描与结构提交.md)
-- [BloodParticleLab_JobBurst进阶02_分块计数.md](04_JobBurst粒子沙盒/BloodParticleLab_JobBurst进阶02_分块计数.md)
-- 数据归档：`BloodParticleLab_2026-11-28_性能汇总.csv` 与 `BloodParticleLab_Results/`
-
-### 5. [05_压测与诊断工具](05_压测与诊断工具/)（3 篇）
+### 4. [05_压测与诊断工具](05_压测与诊断工具/)（3 篇）
 Editor 双进程自动化压测工具链、交接说明及压测场障碍布局说明。
 
 - [Profiler自动化测试工具链路.md](05_压测与诊断工具/Profiler自动化测试工具链路.md)
 - [Profiler自动化工具准备-交接.md](05_压测与诊断工具/Profiler自动化工具准备-交接.md)
 - [压测场障碍展示.md](05_压测与诊断工具/压测场障碍展示.md)
 
-### 6. [06_学习笔记](06_学习笔记/)（11 篇）
+### 5. [06_学习笔记](06_学习笔记/)（11 篇）
 原存放于 `Assets/StreamingAssets/` 的基础设施专题学习笔记（Addressables、UniTask、MessagePack、NGO 大厅、InputBindingOverride 等），从 [00_学习笔记索引.md](06_学习笔记/00_学习笔记索引.md) 开始阅读。
 
-### 7. [99_归档_旧版文档](99_归档_旧版文档/)（4 篇）
+### 6. [99_归档_旧版文档](99_归档_旧版文档/)（4 篇）
 2026-04 重构前的历史方案文档（旧版 Monster/Weapon/VFX 管线与地编规范），仅作历史留档，不代表当前实现。

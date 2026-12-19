@@ -1,4 +1,6 @@
 using Cysharp.Threading.Tasks;
+using ProjectGame.Bootstrap;
+using ProjectGame.Core.Monsters;
 using ProjectGame.Core.Spatial;
 using ProjectGame.HotFix.Config;
 using ProjectGame.HotFix.Gameplay.Map;
@@ -47,12 +49,52 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
         private const int GroupSnapshotBatchMaxBytes = 1024;
 
         public const ulong MonsterEntityIdBase = 1UL << 63;
+        private static bool _hasBenchmarkBackendOverride;
+        private static MonsterSimulationBackendKind _benchmarkBackendKind;
+        private static BurstJobScheduleMode _benchmarkScheduleMode;
+
+        public static void ConfigureBenchmarkBackend(
+            BenchmarkBackendSelection backendSelection,
+            BenchmarkBurstScheduleSelection scheduleSelection)
+        {
+            MonsterSimulationBackendKind? backend = backendSelection switch
+            {
+                BenchmarkBackendSelection.Managed => MonsterSimulationBackendKind.ManagedSoA,
+                BenchmarkBackendSelection.Burst => MonsterSimulationBackendKind.ManualNativeSoABurst,
+                _ => null,
+            };
+            BurstJobScheduleMode? schedule = scheduleSelection switch
+            {
+                BenchmarkBurstScheduleSelection.Auto => BurstJobScheduleMode.AutoThreshold,
+                BenchmarkBurstScheduleSelection.Run => BurstJobScheduleMode.SynchronousRun,
+                BenchmarkBurstScheduleSelection.Schedule => BurstJobScheduleMode.ParallelSchedule,
+                _ => null,
+            };
+            ConfigureBenchmarkBackendCore(backend, schedule);
+        }
+
+        internal static void ConfigureBenchmarkBackendCore(
+            MonsterSimulationBackendKind? backendKind,
+            BurstJobScheduleMode? scheduleMode)
+        {
+            if (backendKind == null && scheduleMode == null)
+            {
+                _hasBenchmarkBackendOverride = false;
+                return;
+            }
+
+            _hasBenchmarkBackendOverride = true;
+            _benchmarkBackendKind = backendKind ?? MonsterSimulationBackendKind.ManualNativeSoABurst;
+            _benchmarkScheduleMode = scheduleMode ?? BurstJobScheduleMode.AutoThreshold;
+        }
         /// <summary>
         /// 房间World/Replica等运行时容器预留容量
         /// </summary>
         [SerializeField, Min(1)] private int _initialCapacity = 128;
         [SerializeField] private MonsterSimulationBackendKind _simulationBackendKind =
-            MonsterSimulationBackendKind.ManagedSoA;
+            MonsterSimulationBackendKind.ManualNativeSoABurst;
+        [SerializeField] private BurstJobScheduleMode _burstScheduleMode =
+            BurstJobScheduleMode.AutoThreshold;
         /// <summary>
         /// Host 本地整房间表现采样间隔。
         /// </summary>
@@ -129,9 +171,15 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
 
         public UniTask InitializeAsync(CancellationToken cancellationToken)
         {
-            if (IsInitialized) 
+            if ( IsInitialized) 
                 return UniTask.CompletedTask;
             cancellationToken.ThrowIfCancellationRequested();
+
+            if (_hasBenchmarkBackendOverride)
+            {
+                _simulationBackendKind = _benchmarkBackendKind;
+                _burstScheduleMode = _benchmarkScheduleMode;
+            }
 
             _network = GameNetworkRuntime.Gameplay;
             _dueGroupComparison = CompareDueGroups;
@@ -169,6 +217,17 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
             _transport.SendRoomBegin(data);
         }
 
+        public MonsterSimulationBackendKind SimulationBackendKind => _simulationBackendKind;
+        public BurstJobScheduleMode BurstScheduleMode => _burstScheduleMode;
+
+        public void ConfigureSimulationBackend(
+            MonsterSimulationBackendKind backendKind,
+            BurstJobScheduleMode scheduleMode = BurstJobScheduleMode.AutoThreshold)
+        {
+            _simulationBackendKind = backendKind;
+            _burstScheduleMode = scheduleMode;
+        }
+
         private void BeginRoomLocal(in MonsterRoomBeginData data, int expectedTotalMonsterCount,RoomSpatialData spatialData = null, Transform roomRoot = null)
         {
             if (_roomActive) 
@@ -180,7 +239,7 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
             {
                 AuthorityRoom = new MonsterRoomRuntime(
                     Catalogs.Runtime, Catalogs.Attacks, _quantizer, spatialData, roomRoot,
-                    _monsterHitRadius, _simulationBackendKind, _initialCapacity);
+                    _monsterHitRadius, _simulationBackendKind, _initialCapacity, _burstScheduleMode);
                 _authorityWriteFrame.EnsureCapacity(expectedTotalMonsterCount);
                 _authorityPublishedFrame.EnsureCapacity(expectedTotalMonsterCount);
                 AuthorityRoom.BeginRoom(expectedTotalMonsterCount, data.GroundY);

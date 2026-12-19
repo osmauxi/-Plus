@@ -1,3 +1,4 @@
+using Unity.Collections;
 using UnityEngine;
 
 namespace ProjectGame.Core.Navigation
@@ -143,6 +144,77 @@ namespace ProjectGame.Core.Navigation
         private static bool IsMovementWalkable(
             RoomGridTransformData transform,
             byte[] walkable,
+            int width,
+            int height,
+            Vector2 position,
+            Vector2 velocity,
+            float deltaTime)
+        {
+            Vector2 local = transform.WorldToLocalPosition(position + velocity * deltaTime);
+            if (!transform.TryGetCell(local, width, height, out int cellIndex))
+                return false;
+            return walkable[cellIndex] != 0;
+        }
+
+        /// <summary>
+        /// NativeArray 重载：供 Burst 编译的 MonsterEntityStepJob 直接内联调用，逻辑与托管数组版本完全一致。
+        /// </summary>
+        public static Vector2 Constrain(
+            RoomGridTransformData transform,
+            NativeArray<byte> walkable,
+            int width,
+            int height,
+            Vector2 position,
+            Vector2 navigationVelocity,
+            Vector2 desiredVelocity,
+            float deltaTime)
+        {
+            if (desiredVelocity.sqrMagnitude <= 0.000001f)
+                return Vector2.zero;
+
+            if (IsMovementWalkable(
+                    transform, walkable, width, height,
+                    position, desiredVelocity, deltaTime))
+                return desiredVelocity;
+
+            Vector2 local = transform.WorldToLocalVector(desiredVelocity);
+            Vector2 slideX = transform.LocalToWorldVector(new Vector2(local.x, 0f));
+            Vector2 slideZ = transform.LocalToWorldVector(new Vector2(0f, local.y));
+
+            bool canX = slideX.sqrMagnitude > 0.000001f &&
+                        IsMovementWalkable(
+                            transform, walkable, width, height,
+                            position, slideX, deltaTime);
+            bool canZ = slideZ.sqrMagnitude > 0.000001f &&
+                        IsMovementWalkable(
+                            transform, walkable, width, height,
+                            position, slideZ, deltaTime);
+
+            if (canX && canZ)
+            {
+                float xScore = Vector2.Dot(slideX, navigationVelocity);
+                float zScore = Vector2.Dot(slideZ, navigationVelocity);
+                if (Mathf.Abs(xScore - zScore) > 0.000001f)
+                    return xScore > zScore ? slideX : slideZ;
+
+                return slideX.sqrMagnitude >= slideZ.sqrMagnitude ? slideX : slideZ;
+            }
+
+            if (canX)
+                return slideX;
+            if (canZ)
+                return slideZ;
+
+            return IsMovementWalkable(
+                    transform, walkable, width, height,
+                    position, navigationVelocity, deltaTime)
+                ? navigationVelocity
+                : Vector2.zero;
+        }
+
+        private static bool IsMovementWalkable(
+            RoomGridTransformData transform,
+            NativeArray<byte> walkable,
             int width,
             int height,
             Vector2 position,

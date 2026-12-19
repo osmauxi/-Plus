@@ -229,6 +229,10 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
 
         public Vector2 GetRawSeparation(int storageIndex) => _separation.Get(storageIndex);
 
+        public void Dispose()
+        {
+        }
+
         /// <summary>
         /// 地块重建入口，每次Tick都会检查是否需要重建FlowField
         /// </summary>

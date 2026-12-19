@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ProjectGame.Core.Weapons;
 
 namespace ProjectGame.HotFix.Gameplay.Weapon
 {
@@ -124,6 +125,7 @@ namespace ProjectGame.HotFix.Gameplay.Weapon
         private uint[] _projectileIds = new uint[InitialCapacity];
         private ulong[] _shotIds = new ulong[InitialCapacity];
         private WeaponStatSnapshot[] _statSnapshots = new WeaponStatSnapshot[InitialCapacity];
+        private float[] _baseProjectileSizes = new float[InitialCapacity];
         private ulong[] _ownerEntityIds = new ulong[InitialCapacity];
         private UnityEngine.Vector3[] _positions = new UnityEngine.Vector3[InitialCapacity];
         private UnityEngine.Vector3[] _velocities = new UnityEngine.Vector3[InitialCapacity];
@@ -135,20 +137,30 @@ namespace ProjectGame.HotFix.Gameplay.Weapon
         private byte[] _generations = new byte[InitialCapacity];
         private ushort[] _hitCounts = new ushort[InitialCapacity];
         private ProjectileFlags[] _flags = new ProjectileFlags[InitialCapacity];
+        private ushort[] _flagBits = new ushort[InitialCapacity];
+        // 与弹丸行号严格对齐的定长命中历史表，随 SwapBack 同步搬移，供 Burst 窄相零哈希、零托管分配过滤穿透目标。
+        private byte[] _hitHistoryCounts = new byte[InitialCapacity];
+        private ulong[] _hitHistoryEntityIds =
+            new ulong[InitialCapacity * ProjectileNativeConstants.MaxInlineHits];
         private int _count;
         private uint _nextProjectileId = 1;
 
         public int Count => _count;
+        internal int Capacity => _projectileIds.Length;
 
         internal uint[] ProjectileIds => _projectileIds;
         internal ulong[] ShotIds => _shotIds;
         internal WeaponStatSnapshot[] StatSnapshots => _statSnapshots;
+        internal float[] BaseProjectileSizes => _baseProjectileSizes;
         internal ulong[] OwnerEntityIds => _ownerEntityIds;
         internal UnityEngine.Vector3[] Positions => _positions;
         internal UnityEngine.Vector3[] Velocities => _velocities;
         internal float[] RemainingLifeTimes => _remainingLifeTimes;
         internal float[] SizeMultipliers => _sizeMultipliers;
         internal ProjectileFlags[] Flags => _flags;
+        internal ushort[] FlagBits => _flagBits;
+        internal byte[] HitHistoryCounts => _hitHistoryCounts;
+        internal ulong[] HitHistoryEntityIds => _hitHistoryEntityIds;
 
         public uint AllocateProjectileId() => _nextProjectileId++;
 
@@ -157,7 +169,9 @@ namespace ProjectGame.HotFix.Gameplay.Weapon
             EnsureCapacity(_count + 1);
             Write(_count, projectile);
             _statSnapshots[_count] = stats;
+            _baseProjectileSizes[_count] = stats.ProjectileSize;
             _ownerEntityIds[_count] = ownerEntityId;
+            _hitHistoryCounts[_count] = 0;
             _count++;
         }
 
@@ -188,7 +202,66 @@ namespace ProjectGame.HotFix.Gameplay.Weapon
 
         public void SetPosition(int index, UnityEngine.Vector3 value) => _positions[index] = value;
         public void SetRemainingLifeTime(int index, float value) => _remainingLifeTimes[index] = value;
-        public void SetFlags(int index, ProjectileFlags value) => _flags[index] = value;
+        public void SetFlags(int index, ProjectileFlags value)
+        {
+            _flags[index] = value;
+            _flagBits[index] = (ushort)value;
+        }
+
+        internal void SyncFlagBitsRange(int count)
+        {
+            for (int i = 0; i < count; i++)
+                _flags[i] = (ProjectileFlags)_flagBits[i];
+        }
+
+        internal int FindIndexByProjectileIdFromTail(uint projectileId)
+        {
+            for (int i = _count - 1; i >= 0; i--)
+            {
+                if (_projectileIds[i] == projectileId)
+                    return i;
+            }
+            return -1;
+        }
+
+        internal bool ContainsInlineHit(int index, ulong entityId)
+        {
+            byte count = _hitHistoryCounts[index];
+            if (count == 0 || count == ProjectileNativeConstants.HitHistoryOverflowSentinel)
+                return false;
+
+            int offset = index * ProjectileNativeConstants.MaxInlineHits;
+            for (int i = 0; i < count; i++)
+            {
+                if (_hitHistoryEntityIds[offset + i] == entityId)
+                    return true;
+            }
+            return false;
+        }
+
+        internal bool TryAddInlineHit(int index, ulong entityId)
+        {
+            byte count = _hitHistoryCounts[index];
+            if (count == ProjectileNativeConstants.HitHistoryOverflowSentinel)
+                return false;
+
+            int offset = index * ProjectileNativeConstants.MaxInlineHits;
+            for (int i = 0; i < count; i++)
+            {
+                if (_hitHistoryEntityIds[offset + i] == entityId)
+                    return true;
+            }
+
+            if (count < ProjectileNativeConstants.MaxInlineHits)
+            {
+                _hitHistoryEntityIds[offset + count] = entityId;
+                _hitHistoryCounts[index] = (byte)(count + 1);
+                return true;
+            }
+
+            _hitHistoryCounts[index] = ProjectileNativeConstants.HitHistoryOverflowSentinel;
+            return false;
+        }
 
         public void Write(int index, in ProjectileState projectile)
         {
@@ -204,6 +277,7 @@ namespace ProjectGame.HotFix.Gameplay.Weapon
             _generations[index] = projectile.Generation;
             _hitCounts[index] = projectile.HitCount;
             _flags[index] = projectile.Flags;
+            _flagBits[index] = (ushort)projectile.Flags;
         }
 
         public void RemoveAtSwapBack(int index)
@@ -212,11 +286,13 @@ namespace ProjectGame.HotFix.Gameplay.Weapon
             if (index != lastIndex)
                 Copy(lastIndex, index);
 
+            _hitHistoryCounts[lastIndex] = 0;
             _count = lastIndex;
         }
 
         public void Clear()
         {
+            Array.Clear(_hitHistoryCounts, 0, _count);
             _count = 0;
             _nextProjectileId = 1;
         }
@@ -230,6 +306,7 @@ namespace ProjectGame.HotFix.Gameplay.Weapon
             Array.Resize(ref _projectileIds, capacity);
             Array.Resize(ref _shotIds, capacity);
             Array.Resize(ref _statSnapshots, capacity);
+            Array.Resize(ref _baseProjectileSizes, capacity);
             Array.Resize(ref _ownerEntityIds, capacity);
             Array.Resize(ref _positions, capacity);
             Array.Resize(ref _velocities, capacity);
@@ -241,6 +318,9 @@ namespace ProjectGame.HotFix.Gameplay.Weapon
             Array.Resize(ref _generations, capacity);
             Array.Resize(ref _hitCounts, capacity);
             Array.Resize(ref _flags, capacity);
+            Array.Resize(ref _flagBits, capacity);
+            Array.Resize(ref _hitHistoryCounts, capacity);
+            Array.Resize(ref _hitHistoryEntityIds, capacity * ProjectileNativeConstants.MaxInlineHits);
         }
 
         private void Copy(int source, int destination)
@@ -248,6 +328,7 @@ namespace ProjectGame.HotFix.Gameplay.Weapon
             _projectileIds[destination] = _projectileIds[source];
             _shotIds[destination] = _shotIds[source];
             _statSnapshots[destination] = _statSnapshots[source];
+            _baseProjectileSizes[destination] = _baseProjectileSizes[source];
             _ownerEntityIds[destination] = _ownerEntityIds[source];
             _positions[destination] = _positions[source];
             _velocities[destination] = _velocities[source];
@@ -259,6 +340,19 @@ namespace ProjectGame.HotFix.Gameplay.Weapon
             _generations[destination] = _generations[source];
             _hitCounts[destination] = _hitCounts[source];
             _flags[destination] = _flags[source];
+            _flagBits[destination] = _flagBits[source];
+
+            byte hitCount = _hitHistoryCounts[source];
+            _hitHistoryCounts[destination] = hitCount;
+            if (hitCount > 0 && hitCount != ProjectileNativeConstants.HitHistoryOverflowSentinel)
+            {
+                Array.Copy(
+                    _hitHistoryEntityIds,
+                    source * ProjectileNativeConstants.MaxInlineHits,
+                    _hitHistoryEntityIds,
+                    destination * ProjectileNativeConstants.MaxInlineHits,
+                    hitCount);
+            }
         }
     }
 }

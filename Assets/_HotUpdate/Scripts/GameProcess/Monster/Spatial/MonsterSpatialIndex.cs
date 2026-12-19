@@ -86,9 +86,12 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
 
         // 四叉树内核，负责索引构建和查询
         private readonly MonsterQuadTreeKernel _kernel;
+        // 原生非托管四叉树，供弹丸 Burst 窄相直接借用只读视图
+        private readonly MonsterNativeQuadTree _nativeTree;
         //保存每个slot的位置
         private Vector2[] _spatialPositions;
         private bool _isBuilt;
+        private bool _isNativeBuilt;
         private bool _performanceDiagnosticsEnabled;
         private int[] _candidateCountHistogram;
         private int[] _visitedNodeCountHistogram;
@@ -99,9 +102,11 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
         private int _diagnosticMaximumCandidateCount;
         private int _diagnosticMaximumVisitedNodeCount;
 
-        public bool IsBuilt => _isBuilt;
+        public bool IsBuilt => _isBuilt || _isNativeBuilt;
+        public bool IsPerformanceDiagnosticsEnabled => _performanceDiagnosticsEnabled;
         public int BuildVersion { get; private set; }
-        public int NodeCount => _kernel.NodeCount;
+        public int RelocateVersion { get; private set; }
+        public int NodeCount => _isNativeBuilt && !_isBuilt ? _nativeTree.NodeCount : _kernel.NodeCount;
         public Vector2 RootCenter => _kernel.RootCenter;
         public float RootSize => _kernel.RootSize;
         internal float BaseRegionHalfSize => _kernel.BaseRegionHalfSize;
@@ -121,14 +126,25 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
             _spatialPositions = new Vector2[initialMonsterCapacity];
             _kernel = new MonsterQuadTreeKernel(rootCenter, rootHalfSize, initialMonsterCapacity);
             _kernel.SetPositionBuffer(_spatialPositions);
+            _nativeTree = new MonsterNativeQuadTree(rootCenter, rootHalfSize, initialMonsterCapacity);
         }
 
-        public void Invalidate() => _isBuilt = false;
+        public void Invalidate()
+        {
+            _isBuilt = false;
+            _isNativeBuilt = false;
+            RelocateVersion = 0;
+        }
 
         /// <summary>
-        /// Editor Gizmo 绘制入口。仅在四叉树显示模式下主动补建尚未被弹丸查询触发的索引。
+        /// Editor Gizmo 绘制入口。若当前帧已建好原生四叉树则直接复用其节点，仅在两棵树均未构建时按需补建。
         /// </summary>
-        public void EnsureBuiltForDebug(MonsterWorld world) => EnsureBuilt(world);
+        public void EnsureBuiltForDebug(MonsterWorld world)
+        {
+            if (_isNativeBuilt)
+                return;
+            EnsureBuilt(world);
+        }
 
         public void BeginPerformanceDiagnostics()
         {
@@ -162,38 +178,63 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
         public void Clear()
         {
             _kernel.Clear();
+            _nativeTree.Clear();
             _isBuilt = false;
+            _isNativeBuilt = false;
             HasQueryDebugData = false;
             LastQueryCandidateCount = 0;
             LastQueryVisitedNodeCount = 0;
         }
 
+        public void EnsureDisposed()
+        {
+            Clear();
+            _nativeTree.Dispose();
+        }
+
         public void Add(MonsterWorld world, int storageIndex)
         {
-            if (!_isBuilt)
-                return;
+            if (_isBuilt)
+            {
+                Vector2 position = world.Motion[storageIndex].Position;
+                _spatialPositions[storageIndex] = position;
+                _kernel.Add(storageIndex, position);
+            }
 
-            Vector2 position = world.Motion[storageIndex].Position;
-            _spatialPositions[storageIndex] = position;
-            _kernel.Add(storageIndex, position);
+            if (_isNativeBuilt)
+            {
+                _nativeTree.Add(
+                    storageIndex,
+                    world.Motion[storageIndex],
+                    world.Meta[storageIndex],
+                    world.GetEntityId(storageIndex));
+                RelocateVersion++;
+            }
         }
 
         public void Remove(int storageIndex)
         {
-            if (!_isBuilt)
-                return;
+            if (_isBuilt)
+                _kernel.Remove(storageIndex);
 
-            _kernel.Remove(storageIndex);
+            if (_isNativeBuilt)
+                _nativeTree.MarkDeadAndRemove(storageIndex);
         }
 
         public void Relocate(MonsterWorld world, int storageIndex)
         {
-            if (!_isBuilt)
-                return;
+            if (_isBuilt)
+            {
+                Vector2 position = world.Motion[storageIndex].Position;
+                _spatialPositions[storageIndex] = position;
+                _kernel.Relocate(storageIndex, position);
+            }
 
-            Vector2 position = world.Motion[storageIndex].Position;
-            _spatialPositions[storageIndex] = position;
-            _kernel.Relocate(storageIndex, position);
+            if (_isNativeBuilt)
+            {
+                _nativeTree.Relocate(storageIndex, world.Motion[storageIndex]);
+                RelocateVersion++;
+            }
         }
         /// <summary>
         /// 子弹使用的查询接口，查询从 start 到 end 的圆形扫掠区域内的所有怪物索引
@@ -217,6 +258,10 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
                 HasQueryDebugData = true;
                 return 0;
             }
+
+            // 当本帧弹丸 Burst 窄相已建好原生四叉树时，直接复用原生树执行候选查询，避免范围特殊效果重复构建第二棵托管四叉树。
+            if (_isNativeBuilt)
+                return QuerySweptCircleNative(world, start, end, radius, results);
 
             EnsureBuilt(world);
 
@@ -245,8 +290,65 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
             }
         }
 
+        /// <summary>
+        /// 原生四叉树候选查询入口（供范围特殊效果及 Burst 房间模式统一复用当帧原生树，每 Tick 最多构建一次）。
+        /// </summary>
+        public int QuerySweptCircleNative(
+            MonsterWorld world,
+            Vector2 start,
+            Vector2 end,
+            float radius,
+            int[] results)
+        {
+            if (world.AliveCount == 0)
+            {
+                LastQueryStart = start;
+                LastQueryEnd = end;
+                LastQueryRadius = radius;
+                LastQueryCandidateCount = 0;
+                LastQueryVisitedNodeCount = 0;
+                HasQueryDebugData = true;
+                return 0;
+            }
+
+            EnsureNativeBuilt(world);
+
+            using (QueryMarker.Auto())
+            {
+                LastQueryStart = start;
+                LastQueryEnd = end;
+                LastQueryRadius = radius;
+                HasQueryDebugData = true;
+
+                int resultCount = _nativeTree.QuerySweptCircle(start, end, radius, results, out int visitedNodeCount);
+                LastQueryCandidateCount = resultCount;
+                LastQueryVisitedNodeCount = visitedNodeCount;
+                if (_performanceDiagnosticsEnabled)
+                    RecordNativeQueryDiagnostics(resultCount, visitedNodeCount);
+                return resultCount;
+            }
+        }
+
         public bool TryGetDebugNode(int nodeIndex, out MonsterSpatialNodeDebugData data)
         {
+            if (_isNativeBuilt && !_isBuilt)
+            {
+                if (!_nativeTree.TryGetNode(nodeIndex, out MonsterNativeQuadNode nativeNode))
+                {
+                    data = default;
+                    return false;
+                }
+
+                data = new MonsterSpatialNodeDebugData(
+                    nativeNode.Center,
+                    nativeNode.HalfSize * 2f,
+                    nativeNode.Depth,
+                    nativeNode.Count,
+                    nativeNode.FirstChild < 0,
+                    nativeNode.MortonCode);
+                return true;
+            }
+
             if (!_kernel.TryGetNode(nodeIndex, out MonsterQuadTreeNodeData node))
             {
                 data = default;
@@ -283,12 +385,61 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
             }
         }
 
+        public MonsterNativeQuadTreeReadOnlyView EnsureNativeView(MonsterWorld world, float monsterHitRadius)
+        {
+            if (world.AliveCount == 0)
+                return default;
+
+            EnsureNativeBuilt(world);
+            return _nativeTree.CreateReadOnlyView(monsterHitRadius);
+        }
+
+        private void EnsureNativeBuilt(MonsterWorld world)
+        {
+            if (_isNativeBuilt)
+                return;
+
+            using (BuildMarker.Auto())
+            {
+                _nativeTree.Build(world.Motion, world.Meta, world.EntityIds, world.StorageCount);
+                _isNativeBuilt = true;
+                BuildVersion++;
+                if (_performanceDiagnosticsEnabled)
+                    _diagnosticBuildCount++;
+            }
+        }
+
+        public void RecordNativeQueryDiagnostics(int candidateCount, int visitedNodeCount)
+        {
+            if (!_performanceDiagnosticsEnabled)
+                return;
+
+            _diagnosticQueryCount++;
+            _diagnosticTotalCandidateCount += candidateCount;
+            _diagnosticTotalVisitedNodeCount += visitedNodeCount;
+            _diagnosticMaximumCandidateCount = Math.Max(_diagnosticMaximumCandidateCount, candidateCount);
+            _diagnosticMaximumVisitedNodeCount = Math.Max(_diagnosticMaximumVisitedNodeCount, visitedNodeCount);
+
+            if (_candidateCountHistogram != null && _candidateCountHistogram.Length > 0)
+            {
+                int candidateBin = Math.Clamp(candidateCount, 0, _candidateCountHistogram.Length - 1);
+                _candidateCountHistogram[candidateBin]++;
+            }
+
+            if (_visitedNodeCountHistogram != null && _visitedNodeCountHistogram.Length > 0)
+            {
+                int visitedBin = Math.Clamp(visitedNodeCount, 0, _visitedNodeCountHistogram.Length - 1);
+                _visitedNodeCountHistogram[visitedBin]++;
+            }
+        }
+
         internal uint GetBaseRegionCode(Vector2 position) => _kernel.GetBaseRegionCode(position);
 
         internal Vector2 GetBaseRegionCenter(uint regionCode) => _kernel.GetBaseRegionCenter(regionCode);
 
         public void EnsureCapacity(int count)
         {
+            _nativeTree.EnsureCapacity(count);
             if (_spatialPositions.Length >= count)
                 return;
 

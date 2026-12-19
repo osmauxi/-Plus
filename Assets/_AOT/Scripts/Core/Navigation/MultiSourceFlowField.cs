@@ -71,6 +71,10 @@ namespace ProjectGame.Core.Navigation
             BuildNeighborOffsets(width);
         }
 
+        public int[] Costs => _costs;
+        public Vector2[] Directions => _directions;
+        public int[] SourceIndices => _sourceIndices;
+
         public bool Build(NavigationGridKernelData grid, IReadOnlyList<FlowFieldSource> sources)
         {
             int count = _costs.Length;

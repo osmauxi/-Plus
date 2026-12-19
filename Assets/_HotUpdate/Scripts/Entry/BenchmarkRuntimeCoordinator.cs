@@ -44,6 +44,7 @@ namespace ProjectGame.HotFix.Benchmarking
                     options.MonsterCount,
                     options.RandomSeed,
                     options.MonsterSpawnArea);
+                ApplyBackendOverrides(options);
 
                 await WaitUntilAsync(
                     () => LobbyUIManager.Instance != null &&
@@ -307,6 +308,12 @@ namespace ProjectGame.HotFix.Benchmarking
                 cancellationToken.ThrowIfCancellationRequested();
                 await UniTask.Delay(10, ignoreTimeScale: true, cancellationToken: cancellationToken);
             }
+        }
+
+        private static void ApplyBackendOverrides(BenchmarkLaunchOptions options)
+        {
+            MonsterRuntimeService.ConfigureBenchmarkBackend(options.MonsterBackend, options.BurstSchedule);
+            WeaponRuntimeService.ConfigureBenchmarkBackend(options.WeaponBackend, options.BurstSchedule);
         }
     }
 }

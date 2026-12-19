@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ProjectGame.Core.Monsters;
 using ProjectGame.HotFix.Gameplay.Monsters;
 using Unity.Profiling;
 using UnityEngine;
@@ -7,9 +8,50 @@ using UnityEngine;
 namespace ProjectGame.HotFix.Gameplay.Weapon
 {
     /// <summary>
-    /// 服务器子弹数据模拟。碰撞、伤害接口、表现通知分别处理
+    /// 武器弹丸模拟执行后端策略接口。
     /// </summary>
-    public sealed class ProjectileSimulation
+    public interface IProjectileSimulationBackend : IDisposable
+    {
+        event Action<ProjectileImpact> Impact;
+        event Action<ProjectileState> Removed;
+
+        void Tick(float deltaTime);
+        void MarkTargetAsHit(uint projectileId, ulong targetEntityId);
+        float GetDebugRadius(int index);
+    }
+
+    public enum ProjectileSimulationBackendKind : byte
+    {
+        ManagedSoA = 0,
+        ManualNativeSoABurst = 1,
+    }
+
+    public static class ProjectileSimulationBackendFactory
+    {
+        public static IProjectileSimulationBackend Create(
+            ProjectileSimulationBackendKind kind,
+            ProjectileWorld world,
+            ShotRepository shots,
+            ProjectileSimulationConfig config,
+            MonsterRuntimeService monsters,
+            IProjectileEffectDispatcher effects = null,
+            BurstJobScheduleMode scheduleMode = BurstJobScheduleMode.AutoThreshold)
+        {
+            return kind switch
+            {
+                ProjectileSimulationBackendKind.ManagedSoA =>
+                    new ProjectileSimulation(world, shots, config, monsters, effects),
+                ProjectileSimulationBackendKind.ManualNativeSoABurst =>
+                    new ProjectileNativeSoABurstBackend(world, shots, config, monsters, effects, scheduleMode),
+                _ => throw new NotSupportedException($"未支持的弹丸模拟后端：{kind}"),
+            };
+        }
+    }
+
+    /// <summary>
+    /// 服务器子弹数据模拟（Managed SoA 基线实现）。碰撞、伤害接口、表现通知分别处理
+    /// </summary>
+    public sealed class ProjectileSimulation : IProjectileSimulationBackend
     {
         private readonly ProjectileWorld _world;
         private readonly ShotRepository _shots;
@@ -368,8 +410,12 @@ namespace ProjectGame.HotFix.Gameplay.Weapon
         /// 为运行中生成的新弹体继承一次已经结算过的目标命中。
         /// 分裂弹出生在命中表面，下一 Tick 必须忽略它的出生宿主，避免被初始 Overlap 立即回收。
         /// </summary>
-        internal void MarkTargetAsHit(uint projectileId, ulong targetEntityId) =>
+        public void MarkTargetAsHit(uint projectileId, ulong targetEntityId) =>
             RememberHit(projectileId, targetEntityId);
+
+        public void Dispose()
+        {
+        }
 
 
         /// <summary>

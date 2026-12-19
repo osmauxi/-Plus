@@ -22,6 +22,21 @@ namespace ProjectGame.Bootstrap
         WholeRoom = 3,
     }
 
+    public enum BenchmarkBackendSelection : byte
+    {
+        Default = 0,
+        Managed = 1,
+        Burst = 2,
+    }
+
+    public enum BenchmarkBurstScheduleSelection : byte
+    {
+        Default = 0,
+        Auto = 1,
+        Run = 2,
+        Schedule = 3,
+    }
+
     public static class BenchmarkProcessFocus
     {
 #if UNITY_STANDALONE_WIN
@@ -176,6 +191,9 @@ namespace ProjectGame.Bootstrap
             BenchmarkMonsterSpawnArea.Automatic;
         public bool CaptureProfiler { get; private set; }
         public bool WeaponStress { get; private set; }
+        public BenchmarkBackendSelection MonsterBackend { get; private set; }
+        public BenchmarkBackendSelection WeaponBackend { get; private set; }
+        public BenchmarkBurstScheduleSelection BurstSchedule { get; private set; }
         public string HostAddress { get; private set; } = "127.0.0.1";
         public ushort GamePort { get; private set; } = LanEndpoint.DefaultGamePort;
         public string ResultRoot { get; private set; } = string.Empty;
@@ -287,6 +305,9 @@ namespace ProjectGame.Bootstrap
                 ignoreCase: true);
             options.CaptureProfiler = ReadInt(values, "benchmark-profiler", 0) == 1;
             options.WeaponStress = ReadInt(values, "benchmark-weapon-stress", 0) == 1;
+            options.MonsterBackend = ParseBackendSelection(Read(values, "benchmark-monster-backend", "default"));
+            options.WeaponBackend = ParseBackendSelection(Read(values, "benchmark-weapon-backend", "default"));
+            options.BurstSchedule = ParseBurstScheduleSelection(Read(values, "benchmark-burst-mode", "default"));
             options.HostAddress = Read(values, "benchmark-host", options.HostAddress).Trim();
             options.GamePort = (ushort)ReadInt(values, "benchmark-port", options.GamePort);
 
@@ -338,6 +359,38 @@ namespace ProjectGame.Bootstrap
             return string.IsNullOrWhiteSpace(raw)
                 ? fallback
                 : float.Parse(raw, NumberStyles.Float, CultureInfo.InvariantCulture);
+        }
+
+        private static BenchmarkBackendSelection ParseBackendSelection(string raw)
+        {
+            string normalized = (raw ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(normalized) ||
+                string.Equals(normalized, "default", StringComparison.OrdinalIgnoreCase))
+                return BenchmarkBackendSelection.Default;
+            if (string.Equals(normalized, "managed", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(normalized, "soa", StringComparison.OrdinalIgnoreCase))
+                return BenchmarkBackendSelection.Managed;
+            if (string.Equals(normalized, "burst", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(normalized, "native", StringComparison.OrdinalIgnoreCase))
+                return BenchmarkBackendSelection.Burst;
+            throw new ArgumentException($"未支持的压测后端参数：{raw}（可选 default/managed/burst）");
+        }
+
+        private static BenchmarkBurstScheduleSelection ParseBurstScheduleSelection(string raw)
+        {
+            string normalized = (raw ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(normalized) ||
+                string.Equals(normalized, "default", StringComparison.OrdinalIgnoreCase))
+                return BenchmarkBurstScheduleSelection.Default;
+            if (string.Equals(normalized, "auto", StringComparison.OrdinalIgnoreCase))
+                return BenchmarkBurstScheduleSelection.Auto;
+            if (string.Equals(normalized, "run", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(normalized, "sync", StringComparison.OrdinalIgnoreCase))
+                return BenchmarkBurstScheduleSelection.Run;
+            if (string.Equals(normalized, "schedule", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(normalized, "parallel", StringComparison.OrdinalIgnoreCase))
+                return BenchmarkBurstScheduleSelection.Schedule;
+            throw new ArgumentException($"未支持的 Burst 调度参数：{raw}（可选 default/auto/run/schedule）");
         }
     }
 }

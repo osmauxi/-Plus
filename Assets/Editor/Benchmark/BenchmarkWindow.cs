@@ -116,6 +116,12 @@ namespace ProjectGame.Editor.Benchmarking
                     _singleMonsterCount);
                 if (GUILayout.Button(
                         new GUIContent(
+                            "构建并单独测试",
+                            "重新生成 HybridCLR、构建 Addressables 和 Development Player，只运行上面的单个怪物档位。"),
+                        GUILayout.Height(30f)))
+                    BuildAndRunSingleCase();
+                if (GUILayout.Button(
+                        new GUIContent(
                             "使用现有构建单独测试",
                             "选择已有 Player，只运行上面的单个怪物档位，不执行默认三档测试。"),
                         GUILayout.Height(30f)))
@@ -151,26 +157,83 @@ namespace ProjectGame.Editor.Benchmarking
             Repaint();
         }
 
-        private void BuildAndRun()
+        [MenuItem("Tools/性能基准/构建并运行高压回归压测 (9000 + 10024)")]
+        public static void ValidateBuildAndRunHighLoadRegression()
         {
             try
             {
-                if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
-                    throw new InvalidOperationException(
-                        "首版 Benchmark 只支持 StandaloneWindows64；请先切换 Active Build Target。");
+                ProjectGame.Editor.Gameplay.MonsterQuadTreeAotMigrationValidator.Validate();
+                ProjectGame.Editor.Gameplay.MonsterWeaponBurstParityValidator.ValidateAll();
 
-                HotUpdateBuilderTool.GenerateAllAndSyncDlls();
-                AddressableAssetSettings settings = AddressableAssetSettingsDefaultObject.Settings;
-                if (settings == null)
-                    throw new InvalidOperationException("找不到 AddressableAssetSettings。");
-                AddressableAssetSettings.BuildPlayerContent(out AddressablesPlayerBuildResult contentResult);
-                if (!string.IsNullOrWhiteSpace(contentResult.Error))
-                    throw new InvalidOperationException($"Addressables 构建失败：{contentResult.Error}");
-
-                string executable = Path.GetFullPath(AddressablesContentBuildTool.BuildBenchmarkPlayer());
-                WriteBuildManifest(executable);
+                string executable = BuildBenchmarkExecutable();
                 EditorPrefs.SetString(LastExecutableKey, executable);
-                StartRun(executable);
+                File.WriteAllText(BenchmarkPaths.PendingRunTriggerPath, executable);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogError($"[Benchmark] 高压回归压测启动失败：{exception}");
+            }
+        }
+
+        internal static void StartHighLoadRegressionRun(string executable)
+        {
+            EditorPrefs.SetString(LastExecutableKey, executable);
+            BenchmarkProcessOrchestrator.Start(
+                executable,
+                new BenchmarkRunSettings
+                {
+                    Seed = 12345,
+                    RepeatCount = 1,
+                    WarmupSeconds = 5f,
+                    CaptureSeconds = 30f,
+                    StageTimeoutSeconds = 180f,
+                    BaseGamePort = LanEndpoint.DefaultGamePort,
+                    CaptureProfiler = false,
+                    WeaponStress = true,
+                    MonsterSpawnArea = BenchmarkMonsterSpawnArea.WholeRoom,
+                },
+                new[] { 9000, 10024 });
+        }
+
+        private static string BuildBenchmarkExecutable()
+        {
+            if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
+                throw new InvalidOperationException(
+                    "首版 Benchmark 只支持 StandaloneWindows64；请先切换 Active Build Target。");
+
+            HotUpdateBuilderTool.GenerateAllAndSyncDlls();
+            AddressableAssetSettings settings = AddressableAssetSettingsDefaultObject.Settings;
+            if (settings == null)
+                throw new InvalidOperationException("找不到 AddressableAssetSettings。");
+            AddressableAssetSettings.BuildPlayerContent(out AddressablesPlayerBuildResult contentResult);
+            if (!string.IsNullOrWhiteSpace(contentResult.Error))
+                throw new InvalidOperationException($"Addressables 构建失败：{contentResult.Error}");
+
+            string executable = Path.GetFullPath(AddressablesContentBuildTool.BuildBenchmarkPlayer());
+            WriteBuildManifest(executable);
+            return executable;
+        }
+
+        private void BuildAndRun() => BuildAndRunCases(null);
+
+        private void BuildAndRunSingleCase()
+        {
+            if (_singleMonsterCount < 1 || _singleMonsterCount > 100000)
+            {
+                EditorUtility.DisplayDialog("无效怪物数量", "单独测试怪物数必须在 1 到 100000 之间。", "确定");
+                return;
+            }
+
+            BuildAndRunCases(new[] { _singleMonsterCount });
+        }
+
+        private void BuildAndRunCases(int[] cases)
+        {
+            try
+            {
+                string executable = BuildBenchmarkExecutable();
+                EditorPrefs.SetString(LastExecutableKey, executable);
+                StartRun(executable, cases);
             }
             catch (Exception exception)
             {
@@ -367,6 +430,7 @@ namespace ProjectGame.Editor.Benchmarking
         public static string ProjectRoot => Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
         public static string ResultsRoot => Path.Combine(ProjectRoot, "BenchmarkResults");
         public static string ContentRoot => Path.Combine(ProjectRoot, "ServerData", "StandaloneWindows64");
+        public static string PendingRunTriggerPath => Path.Combine(ResultsRoot, "pending-run.txt");
     }
 
     [InitializeOnLoad]
@@ -496,7 +560,19 @@ namespace ProjectGame.Editor.Benchmarking
         private static void Update()
         {
             if (!IsRunning)
+            {
+                if (!EditorApplication.isCompiling &&
+                    !EditorApplication.isUpdating &&
+                    !EditorApplication.isPlayingOrWillChangePlaymode &&
+                    File.Exists(BenchmarkPaths.PendingRunTriggerPath))
+                {
+                    string executable = File.ReadAllText(BenchmarkPaths.PendingRunTriggerPath).Trim();
+                    File.Delete(BenchmarkPaths.PendingRunTriggerPath);
+                    if (!string.IsNullOrEmpty(executable))
+                        BenchmarkWindow.StartHighLoadRegressionRun(executable);
+                }
                 return;
+            }
 
             try
             {

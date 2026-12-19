@@ -28,7 +28,7 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
             _positions[Count - 1] = position;
         }
 
-        internal void UpdateNavigationCells(
+        public void UpdateNavigationCells(
             Transform roomRoot,
             RuntimeNavigationGrid grid,
             float groundY)

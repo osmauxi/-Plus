@@ -1,7 +1,8 @@
 # 怪物与武器 Job/Burst 策略链路设计与修改记录
 
 > 创建时间：2026-12-06  
-> 状态：方案设计完成，待按阶段实施  
+> 最后更新：2026-12-19  
+> 状态：阶段一～阶段三代码落地完成（怪物与武器双后端、原生四叉树、压测参数与编辑器对拍工具已编译通过），待执行阶段四双端 Player 压测量化  
 > 关联前置文档：
 > - [怪物三阶段执行后端与可变Slot迁移方案.md](怪物三阶段执行后端与可变Slot迁移方案.md)
 > - [怪物整体性能优化清单与AOT迁移规划.md](怪物整体性能优化清单与AOT迁移规划.md)
@@ -316,7 +317,173 @@ flowchart TD
 
 > 后续每完成一个阶段，在此处按统一口径追加：**修改文件清单、关键设计变更、Editor 校验结果、IL2CPP Player 压测 RunId 与前后指标对比表**。
 
-- [ ] **阶段一记录**：怪物 `ManualNativeSoABurst` 后端实现与量化（待执行）
-- [ ] **阶段二记录**：`MonsterNativeQuadTree` 原生空间视图实现与校验（待执行）
-- [ ] **阶段三记录**：武器弹丸 `ManualNativeSoABurst` 后端实现与量化（待执行）
-- [ ] **阶段四记录**：双模块联合压测与收尾结论（待执行）
+### 7.1 阶段一～阶段三代码落地记录（2026-12-19）
+
+- [x] **阶段一已完成**：怪物 `ManualNativeSoABurst` 后端实现
+  - **核心改动**：
+    1. `MonsterWorldData.cs`：`MonsterMetaData` 底层将 `bool` 替换为 `private byte _active` + `IsActive` 属性封装，在不影响外部调用的前提下保证全结构体 Blittable，支持 `NativeArray<T>.Copy` 整块 `memcpy`。
+    2. `MovementConstraintKernel.cs` 与 `MultiSourceFlowField.cs`：新增 `MovementConstraintKernel.Constrain(NativeArray<byte> walkable, ...)` 重载供 Burst 直接调用，暴露流场内部只读数组用于低频版本变化时的原生同步。
+    3. `Assets/_AOT/Scripts/Core/Monsters/Jobs/` 新增 7 个文件：
+       - `BurstExecutionProbeJob.cs`（定义 `BurstJobScheduleMode` 枚举与 `[BurstDiscard]` 原生执行探针）
+       - `MonsterOccupancyBuildJob.cs`（Burst 原生构建细导航格计数与 3m 分离桶链表）
+       - `MonsterDensityJob.cs`（每 6 Tick 原生密度卷积与平滑更新）
+       - `MonsterFlowCellCacheJob.cs`（流场版本更新时一次性刷新 4900 格世界方向缓存，消除热更双重循环）
+       - `MonsterFlowRecoveryJob.cs`（按需扫描阻挡格环形脱困点，移除原热更层每帧 `_targetPositionScratch` 拷贝循环）
+       - `MonsterSeparationJobs.cs`（同步 `BurstRun` 采用半邻域 `MonsterSeparationSymmetricJob`；多核 `BurstSchedule` 采用无竞态 9 桶只读聚合 `MonsterSeparationGatherJob`，并通过反对称重合方向函数消除模式间漂移）
+       - `MonsterEntityStepJob.cs` 与 `MonsterAttackCollectJob.cs`（融合索敌/攻击状态机/导航/分离/滑墙约束/积分，采用“并行写 1 字节独占标记 + 串行 Burst 顺序扫描归约”收集近战请求）
+    4. `MonsterNativeSoABurstBackend.cs` / `MonsterSimulationBackend.cs` / `MonsterRoomRuntime.cs` / `MonsterRuntimeService.cs`：`IMonsterSimulationBackend` 扩展 `IDisposable` 并在 `EndRoom()` 释放全部 `Allocator.Persistent` 容器；`MonsterRuntimeService` 默认切换至 `ManualNativeSoABurst`（`AutoThreshold` 下 `< 256` 怪走同步 `Run`，`>= 256` 怪走单次 `Complete()` 串联的并行 `Schedule`），同时完整保留 `ManagedSoA` 基线。
+
+- [x] **阶段二已完成**：`MonsterNativeQuadTree` 原生空间视图实现
+  - **核心改动**：
+    1. 新增 `Assets/_AOT/Scripts/Core/Spatial/MonsterNativeQuadTree.cs`：采用零递归层序基础树构建 + 迭代分裂的 `MonsterQuadTreeBuildJob`；提供基于线程栈 `FixedList512Bytes<int>`（无需 `unsafe`、零共享栈状态）的并发内联扫掠圆窄相 `MonsterNativeQuadTreeOps.TryFindNearestMonsterContact`。
+    2. **按需延迟分配防泄漏**：`MonsterNativeQuadTree` 在首次原生查询触发 `Build/Add` 时才分配持久原生缓冲，确保仅使用 `ManagedSoA` 或旧版四叉树编辑器测试时不产生未释放原生容器；房间结束时由 `MonsterSpatialIndex.EnsureDisposed()` 统一释放。
+    3. **战斗期实时增量同步**：`MonsterSpatialIndex.Add / Remove / Relocate` 同步维护原生四叉树节点双向链表与 `RelocateVersion` 版本计数，保证同 Tick 后续击杀与冲击波位移立即可见。
+
+- [x] **阶段三已完成**：武器弹丸 `ManualNativeSoABurst` 后端实现与压测开关接入
+  - **核心改动**：
+    1. `WeaponRepositories.cs`（`ProjectileWorld`）：新增 `BaseProjectileSizes`、`FlagBits` 以及与弹丸行号严格对齐、随 `RemoveAtSwapBack` 同步搬移的定长命中历史列（`HitHistoryCounts` + `HitHistoryEntityIds`，每弹 16 槽内联 + `>16` 溢出表兜底），彻底消除常规与高压穿透路径下的 `Dictionary + HashSet` 查找与池化管理。
+    2. `Assets/_AOT/Scripts/Core/Weapons/` 新增 `ProjectileNativeData.cs`、`ProjectilePreStepJob.cs`、`ProjectileMonsterSweepJob.cs`（含批量 `IJobParallelFor` 与单弹穿透/重扫 `ProjectileSingleSweepJob`）。
+    3. 新增 `ProjectileNativeSoABurstBackend.cs` 并从 `ProjectileSimulation.cs` 抽出 `IProjectileSimulationBackend`：
+       - 无碰撞自由飞行弹丸在 Burst 内一步写回终点坐标，主线程单条判断跳过；
+       - 碰撞与到期弹丸严格按 `i = activeCount - 1 -> 0` 倒序结算，通过校验目标同 Tick `IsActive` 与空间 `RelocateVersion` 自动捕获“前序子弹击杀目标”或“冲击波推怪”因果变化并触发单弹原生重扫，同时确保 `MultiSplit` 尾部新弹当帧零二次模拟。
+       - `WeaponRuntimeService` 默认启用 `ManualNativeSoABurst`（`AutoThreshold` 下 `< 128` 弹丸走同步 `Run`，`>= 128` 弹丸按 `BatchSize = 16` 并行 `Schedule`），`ShutdownAsync` 确定性 `Dispose`。
+    4. **压测矩阵命令行与编辑器回归入口**：
+       - `BenchmarkLaunchOptions.cs` & `BenchmarkRuntimeCoordinator.cs` 新增 `-benchmark-monster-backend=default|managed|burst`、`-benchmark-weapon-backend=default|managed|burst`、`-benchmark-burst-mode=default|auto|run|schedule`。
+       - 新增编辑器一键对拍工具 `Assets/Editor/Gameplay/MonsterWeaponBurstParityValidator.cs`（菜单 `Tools/性能基准/验证怪物与武器 JobBurst 一致性`），覆盖 Burst 探针、`ManagedSoA / BurstRun / BurstSchedule` 三路怪物障碍寻路+状态机+近战请求对拍，以及弹丸飞行与到期积分对拍。
+  - **编译校验结果**：`AOT_Core`、`AOT_Bootstrap`、`HotFix.Gameplay`、`HotFix.Entry`、`ProjectGame.Gameplay.Editor`、`Assembly-CSharp-Editor` 全量编译 `0 errors`（新增代码 `0 warnings`）。
+
+### 7.2 压测前全链路代码审查与隐患修复记录（2026-12-19）
+
+在进入 IL2CPP Player 打包与双进程自动化压测前，对全部新增 Burst Job、后端接入及 `BenchmarkRuntimeRecorder` 验收规则执行了逐行审查，定位并修复了以下 5 处隐患：
+
+1. **修复 Job 自定义子结构体嵌套 `NativeArray` 导致的安全句柄反射隐患（Critical）**：
+   - `ProjectileMonsterSweepJob` 与 `ProjectileSingleSweepJob` 原先将 5 个只读 `NativeArray` 封装在普通结构体 `MonsterNativeQuadTreeReadOnlyView` 字段内，Unity 2022.3 `JobsUtility` 在并行 `Schedule()` 时无法对非 `[NativeContainer]` 自定义子结构体递归注册只读安全句柄。
+   - **修复**：将 `TreeNodes`、`TreeNextStorageIndex`、`MonsterMotion`、`MonsterMeta`、`MonsterEntityIds` 全部展开为 Job 顶层 `[ReadOnly] NativeArray<T>` 字段。
+2. **修复空房间或零存活怪物时的并行 `Schedule` 未分配容器校验异常（Critical）**：
+   - 当 `AuthorityRoom == null` 或波次清空（`AliveCount == 0`）但场上仍有 `>= 128` 颗飞行弹丸触发 `Schedule()` 时，`default` 视图中的 `NativeArray` 处于 `!IsCreated` 状态，会触发 Unity Job Safety System 异常。
+   - **修复**：在 `ProjectileNativeSoABurstBackend` 中配置 1 元素 `Allocator.Persistent` 只读占位容器，当 `TreeIsValid == 0` 时自动绑定有效占位句柄，并在 `Execute` 内通过 `TreeIsValid` 短路跳过树查询。
+3. **修复 `BenchmarkRuntimeRecorder` 空间索引查询诊断统计断链（Critical）**：
+   - `BenchmarkRuntimeRecorder` 强制校验 Host 端 `_spatialDiagnostics.QueryCount > 0 && _shotFiredCount > 0` 才判定 `workloadValid = true`，且 `SUMMARY.md` 第 3.2 节依赖候选数与访问节点直方图输出宽相裁剪指标；原生四叉树内联窄相绕开了旧的 `MonsterSpatialIndex.QuerySweptCircle`，若不回传计数会导致压测被判无效。
+   - **修复**：在 `MonsterNativeQuadTreeOps.TryFindNearestMonsterContact` 寄存器循环内无锁统计与 `MonsterQuadTreeKernel` 完全同口径的 `candidateCount` 与 `visitedNodeCount`（同时将 `FixedList512Bytes<int>.RemoveAt` 优化为无分支 `stack.Length = lastIdx`），仅当 `IsPerformanceDiagnosticsEnabled == true`（压测采样期）时由主线程按每次实际查询回填直方图，常规战斗保持零额外开销。
+4. **剥离 `[BurstCompile]` 结构体内的托管静态辅助方法**：
+   - 将 `BurstExecutionProbeJob.IsBurstActive()` 移至独立非 `[BurstCompile]` 静态类 `BurstExecutionProbe`，避免 Burst AOT 编译器 `bcl.exe` 在构建 IL2CPP Player 时扫描到托管 `using` / `.Run()` 调用报错。
+5. **收敛跨程序集公开重载可见性与增强编辑器一致性对拍**：
+   - 将 `MonsterRuntimeService` / `WeaponRuntimeService` 面向 `AOT_Core` 类型的配置入口收敛为 `internal`，修复 `HotFix.Entry`（不直接引用 `AOT_Core`）调用重载组时的 `CS0012`；
+   - 在 `MonsterNativeSoABurstBackend.Tick` 入口实时刷新 `_gridTransform`；
+   - 在 `MonsterWeaponBurstParityValidator` 中新增 **512 怪（含预击杀槽位）× 200 穿透弹丸** 的原生四叉树并行扫掠与诊断计数逐项对拍；
+   - 在 `BenchmarkWindow` 中补充“构建并单独测试”按钮与抗脚本域重载的两阶段高压回归压测自动化入口（`9000 + 10024` 整图 + 压力武器）。
+
+- [x] **阶段四已完成**：双模块联合自动化压测与收尾结论（2026-12-19）
+
+### 7.3 阶段四双进程 IL2CPP 自动化压测实测数据与对比结论（2026-12-19）
+
+#### 1. 编辑器一致性校验与构建信息
+- **四叉树与 Job/Burst 一致性对拍**：
+  - `MonsterQuadTreeAotMigrationValidator.Validate()`：全部场景通过；
+  - `MonsterWeaponBurstParityValidator.ValidateAll()`：`[JobBurstParity] 怪物与武器 Job/Burst 一致性校验全部通过（当前 Burst 激活状态=True）。`
+- **全量打包链路**：`HybridCLR Generate/All` -> `Addressables BuildPlayerContent` -> `Development StandaloneWindows64 IL2CPP Player`（Unity `2022.3.44f1c1`）。
+- **压测 RunId**：`20261219-050753-45861555`
+  - **测试配置**：`9000` / `10024` 双档，生成范围 `WholeRoom`，`Seed = 12345`，预热 `5.0s`，正式采样 `30.0s`，启用高压测试枪（8 发/枪、高穿透/反弹、`MultiSplit + Shockwave`），轻量采样模式 `dual-pass-foreground-v1`。
+  - **有效性验证**：`9000 Host 1/1`、`9000 Client 1/1`、`10024 Host 1/1`、`10024 Client 1/1` 四轮全部有效；被测角色前台占比均为 **100.0%**，双端采样起止偏差仅 **2.0 ~ 8.0 ms**（远低于 `100 ms` 门限），怪物权威存活 / Replica / View 槽位严格等于 `9000` 与 `10024`。
+
+#### 2. 9000 怪整图 + 压力武器同口径对比（基线 `20261123-155220-16ba2ce8` vs 本次 `20261219-050753-45861555`）
+
+> 注：基线帧间隔取 `20261123-155220-16ba2ce8` 3 轮均值（单轮首轮细项取 `repeat-01`，其平均帧时 `25.483 ms` 与 3 轮均值 `25.472 ms` 一致）。
+
+| 维度 / 指标 | `ManagedSoA` 基线 | `ManualNativeSoABurst` 实测 | 变化幅度 |
+|---|---:|---:|---:|
+| **Host 平均帧间隔** | 25.472 ms (~39.3 FPS) | **13.769 ms (~72.6 FPS)** | **-45.9%（帧率 +85%）** |
+| **Host P50 / P95 / P99 / 最大帧间隔** | 26.715 / 40.680 / 64.943 / 71.564 ms | **11.342 / 24.393 / 28.302 / 37.130 ms** | **P95 -40.0%，P99 -56.4%，峰值 -48.1%** |
+| **Client 平均 / P95 帧间隔** | 17.485 / 33.942 ms | **15.484 / 23.027 ms** | **平均 -11.4%，P95 -32.2%** |
+| **Host 平均 / P95 GC Alloc** | 21,394 / 79,494 B/帧（GC 13 次） | **6,110 / 15,750 B/帧（GC 5 次）** | **平均 -71.4%，P95 -80.2%** |
+| **`Gameplay.TickDriver.Dispatch`（平均每次 / P95 单帧）** | 13.756 / 27.923 ms | **3.365 / 12.563 ms** | **-75.5% / -55.0%** |
+| **`Gameplay.TickClock.WorldSimulation`（平均每 Tick / P95 单帧 / 最大单帧）** | 6.464 / 8.829 / 15.480 ms | **0.696 / 1.462 / 2.450 ms** | **单 Tick -89.2%（提速 9.29×）** |
+| ↳ `Monster.OccupancySnapshot.Build`（每 Tick） | 0.203 ms | **0.145 ms**（含主列 `CopyIn`） | **-28.8%** |
+| ↳ `Monster.Simulation.SeparationBuild`（每 Tick） | 1.173 ms | **0.003 ms**（异步调度句柄） | **并入后台工作线程** |
+| ↳ `Monster.Simulation.EntityTick`（每 Tick，含并行链 `Complete`） | 3.623 ms | **0.254 ms** | **-93.0%（提速 14.26×）** |
+| ↳ `Monster.Simulation.EntityTick.Target.Recovery`（每 Tick） | 1.027 ms | **0.014 ms** | **-98.6%（提速 71.9×）** |
+| ↳ `Monster.Simulation.EntityTick.Target.Cache`（每次流场刷新） | 0.965 ms | **0.037 ms** | **-96.2%（提速 26.3×）** |
+| ↳ `Monster.Density.Kernel`（每 6 Tick） | 0.167 ms | **0.081 ms** | **-51.6%** |
+| **`Gameplay.TickClock.CombatSimulation`（平均每 Tick / 平均每帧 / 最大单帧）** | 3.511 / 2.682 / 19.656 ms | **1.733 / 0.716 / 4.410 ms** | **单 Tick -50.6%，每帧 -73.3%，最大尖峰 -77.6%** |
+| ↳ 活动弹丸（平均 / 峰值）与生成弹丸数 | 192.52 / 464（生成 6818） | **163.17 / 490（生成 6746）** | 同等高压弹幕负载 |
+| ↳ `MonsterQuery + MonsterNarrowPhase`（平均每帧 / P95 单帧） | 1.926 ms (0.982+0.945) / ~4.69 ms | **0.045 ms / 0.221 ms**（内联一体） | **每帧 -97.6%（累计总耗时提速 22.9×）** |
+| ↳ `Monster.SpatialIndex.Build`（平均每次） | 1.066 ms | **0.573 ms** | **-46.3%** |
+
+#### 3. 10024 怪整图 + 压力武器同口径对比（基线 `20261122-070754-5725271f` vs 本次 `20261219-050753-45861555`）
+
+| 维度 / 指标 | `ManagedSoA` 基线 | `ManualNativeSoABurst` 实测 | 变化幅度 |
+|---|---:|---:|---:|
+| **Host 平均帧间隔** | 28.522 ms (~35.1 FPS) | **15.260 ms (~65.5 FPS)** | **-46.5%（万怪同屏稳定突破 60 FPS）** |
+| **Host P50 / P95 / P99 / 最大帧间隔** | 27.650 / 57.551 / 75.676 / 110.474 ms | **12.741 / 26.334 / 30.161 / 45.800 ms** | **P95 -54.2%，P99 -60.1%，最大尖峰 -58.5%** |
+| **Client 平均 / P95 帧间隔** | 19.731 / 29.893 ms | **16.354 / 22.908 ms** | **平均 -17.1%，P95 -23.4%** |
+| **Host 平均 / P95 GC Alloc** | 11,633 / 27,682 B/帧（GC 7 次） | **6,599 / 14,388 B/帧（GC 5 次）** | **平均 -43.3%，P95 -48.0%** |
+| **`Gameplay.TickDriver.Dispatch`（平均每次 / P95 / 最大单帧）** | 14.831 / 38.566 / 87.612 ms | **3.933 / 13.461 / 24.666 ms** | **平均 -73.5%，最大单帧 -71.8%** |
+| **`Gameplay.TickClock.WorldSimulation`（平均每 Tick / 平均每帧 / 最大单帧）** | 7.049 / 6.024 / 27.648 ms | **0.782 / 0.358 / 2.668 ms** | **单 Tick -88.9%（提速 9.02×），每帧 -94.1%** |
+| ↳ `Monster.Simulation.SeparationBuild` + `EntityTick`（每 Tick 合计） | 5.407 ms (1.578 + 3.830) | **0.328 ms (0.003 + 0.325)** | **-93.9%（提速 16.5×）** |
+| ↳ `Monster.Simulation.EntityTick.Target.Recovery`（每 Tick） | 1.085 ms | **0.015 ms** | **-98.7%（提速 74.3×）** |
+| ↳ `Monster.OccupancySnapshot.Build`（每 Tick） | 0.260 ms | **0.160 ms** | **-38.5%** |
+| **`Gameplay.TickClock.CombatSimulation`（平均每 Tick / 平均每帧 / 最大单帧）** | 3.129 / 2.674 / 38.228 ms | **1.677 / 0.767 / 5.497 ms** | **单 Tick -46.4%，每帧 -71.3%，最大尖峰 -85.6%** |
+| ↳ 活动弹丸（平均 / 峰值） | 98.03 / 378 | **145.82 / 371（高出 +48.8% 活动弹丸）** | 更高并发弹丸下总耗时仍减半 |
+| ↳ `ActiveLoop` 归一化成本（ms / 活动弹丸·Tick） | 0.0319 ms | **0.0106 ms** | **单弹丸 Tick 成本 -66.7%（提速 3.0×）** |
+| ↳ `MonsterQuery + MonsterNarrowPhase`（平均每帧 / 最大单帧） | 1.950 ms (1.058+0.891) / ~29.39 ms | **0.044 ms / 0.929 ms** | **每帧 -97.7%，最大单帧 -96.8%** |
+| ↳ `Monster.SpatialIndex.Build`（平均每次 / 最大单帧） | 1.391 / 4.842 ms | **0.628 / 2.151 ms** | **-54.9% / -55.6%** |
+
+#### 4. 压测热点转移与后续演进建议
+1. **怪物与子弹热循环已彻底退出 Host 主瓶颈**：
+   - 在 `10024` 怪下，`WorldSimulation`（`0.358 ms/帧`）与 `CombatSimulation`（`0.767 ms/帧`）合计仅占每帧约 **`1.125 ms`**（不足总帧时 `15.26 ms` 的 `7.4%`），均已退出 Host Top 5 热点榜；
+   - Host 当前前五大耗时全部集中在网络复制与本地表现同步（`Gameplay.TickClock.Replication` `5.945 ms/Tick`、`Monster.Replication.Publish` `5.145 ms/Tick`、`ApplyLocal` `6.915 ms/次`、`Monster.VAT.Update` `1.221 ms/帧`）。
+2. **明确观测到的一个低垂优化点（已在 7.4 节完成闭环优化）**：
+   - 首轮压测 Marker 显示 `10024` 怪在 `900` 个 Tick 内共执行了 `1412` 次 `SpatialIndex.Build`（弹丸原生四叉树 `785` 次 + 特殊效果 `Shockwave / DamageArea` 调用 `QueryMonsterCircleCandidates` 触发旧托管四叉树按需构建 `627` 次，该首次惰性构建耗时被归入了触发它的 `EffectDispatch / Remove` 样本中）。
+   - 将 `MonsterRoomRuntime.QueryMonsterCandidates / QueryMonsterCircleCandidates` 一并切到已建好的 `MonsterNativeQuadTree` 上执行圆形范围查询后，实测收益见下节 `7.4`。
+
+---
+
+### 7.4 阶段五补充优化：范围特殊效果统一复用 `MonsterNativeQuadTree` 与终版压测记录（2026-12-19）
+
+#### 1. 代码改动与零重复建树设计
+1. **原生四叉树通用扫掠圆候选收集 Job（`MonsterNativeQuadTree.cs`）**：
+   - 新增 `[BurstCompile(CompileSynchronously = true)] public struct MonsterQuadTreeQuerySweptCircleJob : IJob` 与 `MonsterNativeQuadTree.QuerySweptCircle(...)` / `TryGetNode(...)`；
+   - 在已构建的原生四叉树上使用栈上 `FixedList512Bytes<int>` 无递归收集相交叶节点候选下标，再通过 `NativeArray<int>.Copy` 一次性整块拷贝回调用方缓冲区，供 `Shockwave`、`Lightning`、`StormCloud`、`DamageArea` 等范围效果零建树直接复用。
+2. **统一空间索引路由与调试兼容（`MonsterSpatialIndex.cs` / `MonsterRoomRuntime.cs`）**：
+   - `MonsterRoomRuntime.QueryMonsterCandidates` 与 `QueryMonsterCircleCandidates` 在 `ManualNativeSoABurst` 后端下统一调用 `QuerySweptCircleNative`；
+   - `MonsterSpatialIndex.QuerySweptCircle`、`EnsureBuiltForDebug`、`NodeCount`、`TryGetDebugNode` 在 `_isNativeBuilt == true` 时自动复用原生树，彻底杜绝单 Tick 内同时构建原生树与托管树，同时完整保留 `ManagedSoA` 冻结基线与旧四叉树编辑器测试行为；
+   - `MonsterWeaponBurstParityValidator` 新增同 Tick 弹丸窄相 + 击杀/推怪增量更新 + 50 次随机范围查询候选集逐项对拍，并强断言 `BuildCount == 1`。
+
+#### 2. 终版双进程 IL2CPP 自动化压测（RunId：`20261219-053141-508aebd0`）
+- **测试配置与有效性**：与前序完全同口径（`9000` / `10024`，`WholeRoom` + 高压子弹武器，`Seed = 12345`，预热 `5.0s`，采样 `30.0s`）。`9000 Host 1/1`、`9000 Client 1/1`、`10024 Host 1/1`、`10024 Client 1/1` 全部有效，前台占比 **100.0%**，`10024 Host` 双端起止偏差仅 **`0.0 / 1.9 ms`**。
+
+#### 3. 三阶段演进全量指标对比表（`ManagedSoA` 基线 -> 首轮 `JobBurst` -> 统一原生四叉树终版 `JobBurst`）
+
+##### （1）`10024` 怪整图 + 高压子弹武器
+
+| 维度 / 指标 | `ManagedSoA` 基线 (`5725271f`) | 首轮 `JobBurst` (`45861555`) | **终版 `JobBurst` (`508aebd0`)** | 终版相对 `ManagedSoA` 基线 |
+|---|---:|---:|---:|---:|
+| **Host 平均帧间隔** | 28.522 ms (~35.1 FPS) | 15.260 ms (~65.5 FPS) | **14.420 ms (~69.3 FPS)** | **-49.4%（帧率接近翻倍至 ~70 FPS）** |
+| **Host P50 / P95 / P99 / 最大帧间隔** | 27.650 / 57.551 / 75.676 / 110.474 ms | 12.741 / 26.334 / 30.161 / 45.800 ms | **11.894 / 25.610 / 30.308 / 33.608 ms** | **P95 -55.5%，最大长帧 -69.6%（全程贴近 33.3ms 预算线）** |
+| **Host 平均 / P95 GC Alloc** | 11,633 / 27,682 B/帧（GC 7 次） | 6,599 / 14,388 B/帧（GC 5 次） | **6,220 / 16,180 B/帧（GC 5 次）** | **平均 -46.5%，P95 -41.6%** |
+| **`Gameplay.TickDriver.Dispatch`（平均 / 最大）** | 14.831 / 87.612 ms | 3.933 / 24.666 ms | **3.507 / 19.154 ms** | **平均 -76.4%，最大单帧 -78.1%** |
+| **`WorldSimulation` 怪物总耗时（每 Tick / 每帧）** | 7.049 / 6.024 ms | 0.782 / 0.358 ms | **0.750 / 0.324 ms** | **单 Tick -89.4%（提速 9.40×），每帧 -94.6%** |
+| **`CombatSimulation` 武器总耗时（每 Tick / 每帧 / 最大）** | 3.129 / 2.674 / 38.228 ms | 1.677 / 0.767 / 5.497 ms | **1.056 / 0.456 / 4.797 ms** | **单 Tick -66.3%，每帧 -82.9%，最大尖峰 -87.5%** |
+| ↳ 活动弹丸（平均 / 峰值）与生成弹丸数 | 98.03 / 378（6148 发） | 145.82 / 371（5838 发） | **152.66 / 427（6146 发）** | **活动弹丸 +55.7% 下总耗时仅基线 1/3** |
+| ↳ `Monster.SpatialIndex.Build`（总次数 / 非零帧） | 684 / 607 | 1412 / 785（存在双树构建） | **833 / 833（严格 1 次/活跃 Tick）** | **消除全部 600+ 次冗余托管树构建** |
+| ↳ `Monster.SpatialIndex.Build`（单次 / 总计 / 最大） | 1.391 / 951.41 / 4.842 ms | 0.628 / 886.05 / 2.151 ms | **0.350 / 291.89 / 0.757 ms** | **单次建树提速 3.97×，累计总耗时 -69.3%，峰值 -84.4%** |
+| ↳ `Weapon.Projectile.EffectDispatch`（总计 / 每帧） | 260.50 / 0.248 ms | 736.69 / 0.375 ms（含惰性建树） | **144.99 / 0.070 ms** | **每帧 -71.9%（较首轮 Burst 再降 -81.3%）** |
+| ↳ `Weapon.Projectile.Remove`（总计 / 每帧） | 123.31 / 0.117 ms | 675.38 / 0.343 ms（含惰性建树） | **82.32 / 0.040 ms** | **每帧 -66.2%（较首轮 Burst 再降 -88.5%）** |
+| ↳ `Weapon.Projectile.ActiveLoop`（每活跃 Tick / 归一化单弹·Tick） | 3.124 ms / 0.0319 ms | 1.549 ms / 0.0106 ms | **0.783 ms / 0.0051 ms** | **单弹丸·Tick 成本 -83.9%（提速 6.22×）** |
+
+##### （2）`9000` 怪整图 + 高压子弹武器
+
+| 维度 / 指标 | `ManagedSoA` 基线 (`16ba2ce8`) | 首轮 `JobBurst` (`45861555`) | **终版 `JobBurst` (`508aebd0`)** | 终版相对 `ManagedSoA` 基线 |
+|---|---:|---:|---:|---:|
+| **Host 平均帧间隔** | 25.472 ms (~39.3 FPS) | 13.769 ms (~72.6 FPS) | **12.278 ms (~81.4 FPS)** | **-51.8%（帧率翻倍至 >81 FPS）** |
+| **Host P50 / P95 / P99 / 最大帧间隔** | 26.715 / 40.680 / 64.943 / 71.564 ms | 11.342 / 24.393 / 28.302 / 37.130 ms | **10.284 / 21.663 / 25.074 / 30.879 ms** | **30 秒全程最大单帧仅 `30.88 ms`（零帧超 33.3ms 预算）** |
+| **Host 平均 / P95 GC Alloc** | 21,394 / 79,494 B/帧（GC 13 次） | 6,110 / 15,750 B/帧（GC 5 次） | **5,343 / 12,978 B/帧（GC 5 次）** | **平均 -75.0%，P95 -83.7%** |
+| **`WorldSimulation`（每 Tick / 每帧）** | 6.464 / 4.937 ms | 0.696 / 0.287 ms | **0.694 / 0.256 ms** | **单 Tick -89.3%（提速 9.31×），每帧 -94.8%** |
+| **`CombatSimulation`（每 Tick / 每帧 / 最大）** | 3.511 / 2.682 / 19.656 ms | 1.733 / 0.716 / 4.410 ms | **0.996 / 0.366 / 4.357 ms** | **单 Tick -71.6%（跌破 1ms/Tick），每帧 -86.3%** |
+| ↳ `Monster.SpatialIndex.Build`（总次数 / 单次 / 总计） | 884 次 / 1.066 ms / 941.91 ms | 1466 次 / 0.573 ms / 839.45 ms | **823 次 (`823/823`) / 0.300 ms / 246.53 ms** | **单次提速 3.56×，累计总耗时 -73.8%** |
+| ↳ `Weapon.Projectile.EffectDispatch`（总计 / 每帧） | 257.25 / 0.219 ms | 747.30 / 0.343 ms | **153.57 / 0.063 ms** | **每帧 -71.2%（较首轮 Burst 再降 -81.7%）** |
+
+#### 4. 终版总结
+- 怪物模拟（`WorldSimulation`）在万怪规模下已压缩至 **`0.750 ms/Tick`（`0.324 ms/帧`）**，较 `ManagedSoA` 提速 **9.4×**；
+- 武器与弹丸模拟（`CombatSimulation`）在万怪 + 152 颗平均并发高压分裂弹幕 + 冲击波下已压缩至 **`1.056 ms/Tick`（`0.456 ms/帧`）**，单活动弹丸 Tick 成本较 `ManagedSoA` 提速 **6.22×**，最大单帧尖峰从 `38.23 ms` 压至 **`4.80 ms`**；
+- 双模块合计每帧仅占 **`0.78 ms`**（不足万怪 Host 总帧时 `14.42 ms` 的 **`5.4%`**），本阶段怪物与武器 Job/Burst 策略重构目标已圆满闭环。

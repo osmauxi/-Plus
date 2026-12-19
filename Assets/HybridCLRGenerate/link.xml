@@ -1,6 +1,8 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <linker>
   <assembly fullname="AOT_Bootstrap">
+    <type fullname="ProjectGame.Bootstrap.BenchmarkBackendSelection" preserve="all" />
+    <type fullname="ProjectGame.Bootstrap.BenchmarkBurstScheduleSelection" preserve="all" />
     <type fullname="ProjectGame.Bootstrap.BenchmarkCaptureCommand" preserve="all" />
     <type fullname="ProjectGame.Bootstrap.BenchmarkFileProtocol" preserve="all" />
     <type fullname="ProjectGame.Bootstrap.BenchmarkLaunchOptions" preserve="all" />
@@ -20,16 +22,25 @@
     <type fullname="LocalObjectPool" preserve="all" />
     <type fullname="ProjectGame.AOT.Voice.OpusNativeDecoder" preserve="all" />
     <type fullname="ProjectGame.AOT.Voice.OpusNativeEncoder" preserve="all" />
+    <type fullname="ProjectGame.Core.Monsters.BurstJobScheduleMode" preserve="all" />
+    <type fullname="ProjectGame.Core.Monsters.MonsterAttackCollectJob" preserve="all" />
     <type fullname="ProjectGame.Core.Monsters.MonsterAttackData" preserve="all" />
     <type fullname="ProjectGame.Core.Monsters.MonsterAttackPhase" preserve="all" />
     <type fullname="ProjectGame.Core.Monsters.MonsterAttackRequestData" preserve="all" />
+    <type fullname="ProjectGame.Core.Monsters.MonsterDensityJob" preserve="all" />
+    <type fullname="ProjectGame.Core.Monsters.MonsterEntityStepJob" preserve="all" />
+    <type fullname="ProjectGame.Core.Monsters.MonsterFlowCellCacheJob" preserve="all" />
+    <type fullname="ProjectGame.Core.Monsters.MonsterFlowRecoveryJob" preserve="all" />
     <type fullname="ProjectGame.Core.Monsters.MonsterHealthData" preserve="all" />
     <type fullname="ProjectGame.Core.Monsters.MonsterMetaData" preserve="all" />
     <type fullname="ProjectGame.Core.Monsters.MonsterMotionData" preserve="all" />
+    <type fullname="ProjectGame.Core.Monsters.MonsterOccupancyBuildJob" preserve="all" />
     <type fullname="ProjectGame.Core.Monsters.MonsterPackedState" preserve="all" />
     <type fullname="ProjectGame.Core.Monsters.MonsterPresentationData" preserve="all" />
     <type fullname="ProjectGame.Core.Monsters.MonsterPresentationPackKernel" preserve="all" />
     <type fullname="ProjectGame.Core.Monsters.MonsterQuantizationData" preserve="all" />
+    <type fullname="ProjectGame.Core.Monsters.MonsterSeparationGatherJob" preserve="all" />
+    <type fullname="ProjectGame.Core.Monsters.MonsterSeparationSymmetricJob" preserve="all" />
     <type fullname="ProjectGame.Core.Monsters.MonsterSimulationConfig" preserve="all" />
     <type fullname="ProjectGame.Core.Monsters.MonsterSimulationKernel" preserve="all" />
     <type fullname="ProjectGame.Core.Monsters.MonsterStatusData" preserve="all" />
@@ -43,10 +54,21 @@
     <type fullname="ProjectGame.Core.Navigation.NavigationTopologyKernel" preserve="all" />
     <type fullname="ProjectGame.Core.Navigation.RoomGridTransformData" preserve="all" />
     <type fullname="ProjectGame.Core.Navigation.SeparationKernel" preserve="all" />
+    <type fullname="ProjectGame.Core.Spatial.MonsterNativeQuadNode" preserve="all" />
+    <type fullname="ProjectGame.Core.Spatial.MonsterNativeQuadTree" preserve="all" />
+    <type fullname="ProjectGame.Core.Spatial.MonsterNativeQuadTreeReadOnlyView" preserve="all" />
     <type fullname="ProjectGame.Core.Spatial.MonsterNetworkGroupKernel" preserve="all" />
     <type fullname="ProjectGame.Core.Spatial.MonsterOccupancySnapshotKernel" preserve="all" />
     <type fullname="ProjectGame.Core.Spatial.MonsterQuadTreeKernel" preserve="all" />
     <type fullname="ProjectGame.Core.Spatial.MonsterQuadTreeNodeData" preserve="all" />
+    <type fullname="ProjectGame.Core.Weapons.ProjectileMonsterSweepJob" preserve="all" />
+    <type fullname="ProjectGame.Core.Weapons.ProjectileNativeContactKind" preserve="all" />
+    <type fullname="ProjectGame.Core.Weapons.ProjectileNativeStepAction" preserve="all" />
+    <type fullname="ProjectGame.Core.Weapons.ProjectileNativeSweepResult" preserve="all" />
+    <type fullname="ProjectGame.Core.Weapons.ProjectilePreStepData" preserve="all" />
+    <type fullname="ProjectGame.Core.Weapons.ProjectilePreStepJob" preserve="all" />
+    <type fullname="ProjectGame.Core.Weapons.ProjectileSingleSweepJob" preserve="all" />
+    <type fullname="ProjectGame.Core.Weapons.ProjectileWorldContactInput" preserve="all" />
     <type fullname="SyncObjectPool" preserve="all" />
   </assembly>
   <assembly fullname="Cinemachine">
@@ -135,8 +157,11 @@
     <type fullname="UnityEngine.AddressableAssets.ResourceLocators.IResourceLocator" preserve="all" />
   </assembly>
   <assembly fullname="Unity.Collections">
+    <type fullname="Unity.Collections.AllocatorManager" preserve="all" />
+    <type fullname="Unity.Collections.AllocatorManager/AllocatorHandle" preserve="all" />
     <type fullname="Unity.Collections.FixedString32Bytes" preserve="all" />
     <type fullname="Unity.Collections.FixedString64Bytes" preserve="all" />
+    <type fullname="Unity.Collections.NativeReference`1" preserve="all" />
   </assembly>
   <assembly fullname="Unity.InputSystem">
     <type fullname="UnityEngine.InputSystem.Controls.ButtonControl" preserve="all" />
@@ -158,6 +183,9 @@
     <type fullname="UnityEngine.InputSystem.Pointer" preserve="all" />
     <type fullname="UnityEngine.InputSystem.UI.InputSystemUIInputModule" preserve="all" />
     <type fullname="UnityEngine.InputSystem.Utilities.ReadOnlyArray`1" preserve="all" />
+  </assembly>
+  <assembly fullname="Unity.Mathematics">
+    <type fullname="Unity.Mathematics.float2" preserve="all" />
   </assembly>
   <assembly fullname="Unity.Netcode.Runtime">
     <type fullname="Unity.Netcode.BufferSerializer`1" preserve="all" />
@@ -193,8 +221,6 @@
     <type fullname="Unity.Netcode.NetworkManager/ConnectionApprovalResponse" preserve="all" />
     <type fullname="Unity.Netcode.NetworkObject" preserve="all" />
     <type fullname="Unity.Netcode.NetworkPrefabHandler" preserve="all" />
-    <type fullname="Unity.Netcode.NetworkSceneManager" preserve="all" />
-    <type fullname="Unity.Netcode.NetworkSceneManager/OnEventCompletedDelegateHandler" preserve="all" />
     <type fullname="Unity.Netcode.NetworkSpawnManager" preserve="all" />
     <type fullname="Unity.Netcode.NetworkTime" preserve="all" />
     <type fullname="Unity.Netcode.NetworkVariableBase" preserve="all" />
@@ -204,7 +230,6 @@
     <type fullname="Unity.Netcode.NetworkVariable`1" preserve="all" />
     <type fullname="Unity.Netcode.NetworkVariable`1/OnValueChangedDelegate" preserve="all" />
     <type fullname="Unity.Netcode.RpcDelivery" preserve="all" />
-    <type fullname="Unity.Netcode.SceneEventProgressStatus" preserve="all" />
     <type fullname="Unity.Netcode.ServerRpcAttribute" preserve="all" />
     <type fullname="Unity.Netcode.ServerRpcParams" preserve="all" />
     <type fullname="Unity.Netcode.ServerRpcReceiveParams" preserve="all" />
@@ -245,6 +270,11 @@
   </assembly>
   <assembly fullname="UnityEngine.CoreModule">
     <type fullname="Unity.Collections.Allocator" preserve="all" />
+    <type fullname="Unity.Collections.NativeArrayOptions" preserve="all" />
+    <type fullname="Unity.Collections.NativeArray`1" preserve="all" />
+    <type fullname="Unity.Jobs.IJobExtensions" preserve="all" />
+    <type fullname="Unity.Jobs.IJobParallelForExtensions" preserve="all" />
+    <type fullname="Unity.Jobs.JobHandle" preserve="all" />
     <type fullname="Unity.Profiling.ProfilerCategory" preserve="all" />
     <type fullname="Unity.Profiling.ProfilerMarker" preserve="all" />
     <type fullname="Unity.Profiling.ProfilerMarker/AutoScope" preserve="all" />
@@ -254,7 +284,6 @@
     <type fullname="UnityEngine.AddComponentMenu" preserve="all" />
     <type fullname="UnityEngine.AnimationCurve" preserve="all" />
     <type fullname="UnityEngine.Application" preserve="all" />
-    <type fullname="UnityEngine.AsyncOperation" preserve="all" />
     <type fullname="UnityEngine.Behaviour" preserve="all" />
     <type fullname="UnityEngine.Camera" preserve="all" />
     <type fullname="UnityEngine.CameraClearFlags" preserve="all" />
@@ -328,6 +357,7 @@
     <type fullname="UnityEngine.SerializeField" preserve="all" />
     <type fullname="UnityEngine.SerializeReference" preserve="all" />
     <type fullname="UnityEngine.Shader" preserve="all" />
+    <type fullname="UnityEngine.SkinnedMeshRenderer" preserve="all" />
     <type fullname="UnityEngine.Sprite" preserve="all" />
     <type fullname="UnityEngine.SpriteRenderer" preserve="all" />
     <type fullname="UnityEngine.SystemInfo" preserve="all" />
@@ -378,6 +408,7 @@
   </assembly>
   <assembly fullname="UnityEngine.PhysicsModule">
     <type fullname="UnityEngine.BoxCollider" preserve="all" />
+    <type fullname="UnityEngine.CapsuleCollider" preserve="all" />
     <type fullname="UnityEngine.CharacterController" preserve="all" />
     <type fullname="UnityEngine.Collider" preserve="all" />
     <type fullname="UnityEngine.CollisionFlags" preserve="all" />
@@ -495,10 +526,8 @@
     <type fullname="System.IO.Directory" preserve="all" />
     <type fullname="System.IO.DirectoryInfo" preserve="all" />
     <type fullname="System.IO.File" preserve="all" />
-    <type fullname="System.IO.InvalidDataException" preserve="all" />
     <type fullname="System.IO.Path" preserve="all" />
     <type fullname="System.IProgress`1" preserve="all" />
-    <type fullname="System.IndexOutOfRangeException" preserve="all" />
     <type fullname="System.Int32" preserve="all" />
     <type fullname="System.Int64" preserve="all" />
     <type fullname="System.InvalidOperationException" preserve="all" />
@@ -516,7 +545,6 @@
     <type fullname="System.Object" preserve="all" />
     <type fullname="System.ObjectDisposedException" preserve="all" />
     <type fullname="System.OperationCanceledException" preserve="all" />
-    <type fullname="System.OverflowException" preserve="all" />
     <type fullname="System.ParamArrayAttribute" preserve="all" />
     <type fullname="System.Predicate`1" preserve="all" />
     <type fullname="System.Random" preserve="all" />
@@ -542,6 +570,7 @@
     <type fullname="System.Runtime.CompilerServices.TaskAwaiter`1" preserve="all" />
     <type fullname="System.Runtime.ExceptionServices.ExceptionDispatchInfo" preserve="all" />
     <type fullname="System.Runtime.InteropServices.InAttribute" preserve="all" />
+    <type fullname="System.Runtime.InteropServices.UnmanagedType" preserve="all" />
     <type fullname="System.RuntimeFieldHandle" preserve="all" />
     <type fullname="System.RuntimeTypeHandle" preserve="all" />
     <type fullname="System.Single" preserve="all" />

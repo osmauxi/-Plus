@@ -77,7 +77,8 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
             Transform roomRoot,
             float monsterHitRadius,
             MonsterSimulationBackendKind simulationBackendKind,
-            int initialCapacity = 64)
+            int initialCapacity = 64,
+            BurstJobScheduleMode burstScheduleMode = BurstJobScheduleMode.AutoThreshold)
         {
             _configs = configs;
             _attackProfiles = attackProfiles;
@@ -91,7 +92,8 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
                 simulationBackendKind,
                 configs,
                 _navigationGrid,
-                roomRoot);
+                roomRoot,
+                burstScheduleMode);
             _occupancySnapshot = new MonsterOccupancySnapshot(
                 roomRoot,
                 _navigationGrid.Width,
@@ -141,8 +143,11 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
 
             MonsterPlayerTargetCapture.Capture(manager, _players);
             _players.UpdateNavigationCells(_roomRoot, _navigationGrid, _groundY);
-            using (OccupancySnapshotBuildMarker.Auto())
-                _occupancySnapshot.Build(World, _groundY);
+            if (SimulationBackendKind == MonsterSimulationBackendKind.ManagedSoA)
+            {
+                using (OccupancySnapshotBuildMarker.Auto())
+                    _occupancySnapshot.Build(World, _groundY);
+            }
             MonsterSimulationTickInput input = new(
                 World,
                 _players,
@@ -203,13 +208,20 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
             Vector2 end,
             float radius,
             int[] results) =>
-            _spatialIndex.QuerySweptCircle(World, start, end, radius, results);
+            SimulationBackendKind == MonsterSimulationBackendKind.ManualNativeSoABurst
+                ? _spatialIndex.QuerySweptCircleNative(World, start, end, radius, results)
+                : _spatialIndex.QuerySweptCircle(World, start, end, radius, results);
 
         public int QueryMonsterCircleCandidates(
             Vector2 center,
             float radius,
             int[] results) =>
-            _spatialIndex.QuerySweptCircle(World, center, center, radius, results);
+            SimulationBackendKind == MonsterSimulationBackendKind.ManualNativeSoABurst
+                ? _spatialIndex.QuerySweptCircleNative(World, center, center, radius, results)
+                : _spatialIndex.QuerySweptCircle(World, center, center, radius, results);
+
+        internal MonsterNativeQuadTreeReadOnlyView EnsureNativeMonsterSpatialView() =>
+            _spatialIndex.EnsureNativeView(World, MonsterHitRadius);
 
         public bool DamageMonster(int storageIndex, float damage) =>
             DamageMonster(storageIndex, damage, out _);
@@ -328,10 +340,11 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
 
         public void EndRoom()
         {
+            _simulation.Dispose();
             World.Clear();
             _players.Clear();
             _occupancySnapshot.Clear();
-            _spatialIndex.Clear();
+            _spatialIndex.EnsureDisposed();
             _networkGroups.Clear();
             _groundY = 0f;
         }

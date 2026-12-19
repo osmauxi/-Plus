@@ -36,6 +36,7 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
         internal MonsterStatusData[] Status => _status;
         internal MonsterAttackData[] Attack => _attack;
         internal MonsterPresentationData[] Presentation => _presentation;
+        internal ulong[] EntityIds => _entityIdByStorageIndex;
         internal int[] ActiveStorageIndices => _activeStorageIndices;
 
         public MonsterWorld(int initialCapacity = DefaultCapacity)
@@ -226,7 +227,7 @@ namespace ProjectGame.HotFix.Gameplay.Monsters
             (uint)storageIndex < (uint)_aliveCount &&
             _meta[storageIndex].IsActive;
 
-        internal ulong GetEntityId(int storageIndex) =>
+        public ulong GetEntityId(int storageIndex) =>
             _entityIdByStorageIndex[storageIndex];
 
         internal int ResolveStorageIndex(ulong entityId) =>

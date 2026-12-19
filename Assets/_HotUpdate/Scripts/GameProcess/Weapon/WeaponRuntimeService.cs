@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using ProjectGame.Bootstrap;
+using ProjectGame.Core.Monsters;
 using ProjectGame.HotFix.Config;
 using ProjectGame.HotFix.Gameplay.Monsters;
 using ProjectGame.HotFix.Gameplay.Network;
@@ -66,6 +68,44 @@ namespace ProjectGame.HotFix.Gameplay.Weapon
     {
         private const ushort BenchmarkStressStatsId = ushort.MaxValue - 1;
         private const ushort BenchmarkStressEffectSetId = ushort.MaxValue;
+        private static bool _hasBenchmarkBackendOverride;
+        private static ProjectileSimulationBackendKind _benchmarkBackendKind;
+        private static BurstJobScheduleMode _benchmarkScheduleMode;
+
+        public static void ConfigureBenchmarkBackend(
+            BenchmarkBackendSelection backendSelection,
+            BenchmarkBurstScheduleSelection scheduleSelection)
+        {
+            ProjectileSimulationBackendKind? backend = backendSelection switch
+            {
+                BenchmarkBackendSelection.Managed => ProjectileSimulationBackendKind.ManagedSoA,
+                BenchmarkBackendSelection.Burst => ProjectileSimulationBackendKind.ManualNativeSoABurst,
+                _ => null,
+            };
+            BurstJobScheduleMode? schedule = scheduleSelection switch
+            {
+                BenchmarkBurstScheduleSelection.Auto => BurstJobScheduleMode.AutoThreshold,
+                BenchmarkBurstScheduleSelection.Run => BurstJobScheduleMode.SynchronousRun,
+                BenchmarkBurstScheduleSelection.Schedule => BurstJobScheduleMode.ParallelSchedule,
+                _ => null,
+            };
+            ConfigureBenchmarkBackendCore(backend, schedule);
+        }
+
+        internal static void ConfigureBenchmarkBackendCore(
+            ProjectileSimulationBackendKind? backendKind,
+            BurstJobScheduleMode? scheduleMode)
+        {
+            if (backendKind == null && scheduleMode == null)
+            {
+                _hasBenchmarkBackendOverride = false;
+                return;
+            }
+
+            _hasBenchmarkBackendOverride = true;
+            _benchmarkBackendKind = backendKind ?? ProjectileSimulationBackendKind.ManualNativeSoABurst;
+            _benchmarkScheduleMode = scheduleMode ?? BurstJobScheduleMode.AutoThreshold;
+        }
         private static readonly ProfilerMarker EffectDispatchMarker =
             new("Weapon.Projectile.EffectDispatch");
         private static readonly ProfilerMarker LightningMarker =
@@ -76,8 +116,14 @@ namespace ProjectGame.HotFix.Gameplay.Weapon
             new("Weapon.Effect.DamageArea");
 
         [SerializeField] private LayerMask _worldMask;
+        [SerializeField] private ProjectileSimulationBackendKind _projectileBackendKind =
+            ProjectileSimulationBackendKind.ManualNativeSoABurst;
+        [SerializeField] private BurstJobScheduleMode _burstScheduleMode =
+            BurstJobScheduleMode.AutoThreshold;
         public static WeaponRuntimeService Instance { get; private set; }
         public bool IsInitialized { get; private set; }
+        public ProjectileSimulationBackendKind ProjectileBackendKind => _projectileBackendKind;
+        internal BurstJobScheduleMode BurstScheduleMode => _burstScheduleMode;
         public WeaponCatalog Catalog { get; private set; }
         public WeaponEffectCatalog EffectCatalog { get; private set; }
         public EffectRollService EffectRolls { get; private set; }
@@ -116,7 +162,7 @@ namespace ProjectGame.HotFix.Gameplay.Weapon
         private MonsterRuntimeService _monsters;
         private GameplayNetworkRuntime _network;
         private ShotBuilder _builder;
-        private ProjectileSimulation _simulation;
+        private IProjectileSimulationBackend _simulation;
         private uint _currentTick;
         private ulong _nextDamageAreaVfxId = 1;
 
@@ -162,6 +208,11 @@ namespace ProjectGame.HotFix.Gameplay.Weapon
             if(IsInitialized) 
                 return UniTask.CompletedTask;
             cancellationToken.ThrowIfCancellationRequested();
+            if (_hasBenchmarkBackendOverride)
+            {
+                _projectileBackendKind = _benchmarkBackendKind;
+                _burstScheduleMode = _benchmarkScheduleMode;
+            }
             _network = GameNetworkRuntime.Gameplay;
             Catalog = new WeaponCatalog(ConfigManager.Instance.GetTable<Config_Weapon>(), _stats, _network.Clock.TickDeltaTime);
             EffectCatalog = new WeaponEffectCatalog(
@@ -184,10 +235,14 @@ namespace ProjectGame.HotFix.Gameplay.Weapon
 
             _monsters = MonsterRuntimeService.Instance;
             _builder = new ShotBuilder(_shots, _world, _specialEffects);
-            _simulation = new ProjectileSimulation(_world, _shots,
+            _simulation = ProjectileSimulationBackendFactory.Create(
+                _projectileBackendKind,
+                _world,
+                _shots,
                 new ProjectileSimulationConfig { WorldMask = _worldMask },
                 _monsters,
-                _specialEffects);
+                _specialEffects,
+                _burstScheduleMode);
             _simulation.Impact += HandleImpact;
             _simulation.Removed += HandleRemoved;
             _network.Clock.Subscribe(GameplayTickPhase.PhysicsSync, SyncPhysicsTransforms);
@@ -195,6 +250,37 @@ namespace ProjectGame.HotFix.Gameplay.Weapon
             Instance = this;
             IsInitialized = true;
             return UniTask.CompletedTask;
+        }
+
+        public void ConfigureSimulationBackend(
+            ProjectileSimulationBackendKind backendKind,
+            BurstJobScheduleMode scheduleMode = BurstJobScheduleMode.AutoThreshold)
+        {
+            if (_projectileBackendKind == backendKind && _burstScheduleMode == scheduleMode)
+                return;
+
+            _projectileBackendKind = backendKind;
+            _burstScheduleMode = scheduleMode;
+            if (!IsInitialized)
+                return;
+
+            if (_simulation != null)
+            {
+                _simulation.Impact -= HandleImpact;
+                _simulation.Removed -= HandleRemoved;
+                _simulation.Dispose();
+            }
+
+            _simulation = ProjectileSimulationBackendFactory.Create(
+                _projectileBackendKind,
+                _world,
+                _shots,
+                new ProjectileSimulationConfig { WorldMask = _worldMask },
+                _monsters,
+                _specialEffects,
+                _burstScheduleMode);
+            _simulation.Impact += HandleImpact;
+            _simulation.Removed += HandleRemoved;
         }
 
         public PlayerEffectLoadout CreatePlayerEffectLoadout() => new PlayerEffectLoadout(EffectCatalog);
@@ -751,6 +837,7 @@ namespace ProjectGame.HotFix.Gameplay.Weapon
             {
                 _simulation.Impact -= HandleImpact;
                 _simulation.Removed -= HandleRemoved;
+                _simulation.Dispose();
             }
             _world.Clear(); 
             _shots.Clear(); 
